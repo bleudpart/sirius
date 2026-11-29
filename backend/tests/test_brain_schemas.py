@@ -1,14 +1,16 @@
 import asyncio
 import re
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
+from typing import get_args
 
 import pytest
 from pydantic import ValidationError
 
 import sirius_brain
 from provider_access import _vision_header_key
-from schemas.brain_schemas import HaccpExtraction, MarginAlert, SupportVoiceAction, validate_routing
+from schemas.brain_schemas import HaccpExtraction, KnownModule, MarginAlert, SupportVoiceAction, validate_routing
 from schemas.haccp import EtiquetteVisionOutput
 from self_support import support_action
 from tri_cortex.brains import Brain2DeepReasoning
@@ -46,6 +48,17 @@ def test_every_module_named_by_the_router_prompt_is_accepted():
     assert len(ids) > 40
     for target in ids:
         assert validate_routing({"action": "open_module", "target": target}, "x")["target"] == target
+
+
+def test_known_modules_match_the_windows_the_hud_can_open():
+    src = Path(__file__).resolve().parents[2] / "frontend" / "src"
+    registry = set(re.findall(r'\{\s*id:\s*"([a-z0-9_]+)"', (src / "moduleRegistry.js").read_text(encoding="utf-8")))
+    app = (src / "App.js").read_text(encoding="utf-8")
+    extras = set(re.findall(r"(\w+): \(\) =>", app.split("const extra = {", 1)[1].split("}[target]", 1)[0]))
+    # "reload" relance l'application : ce n'est pas une fenêtre que le Cerveau 1 peut ouvrir.
+    openable = (registry - {"reload"}) | extras
+    assert set(get_args(KnownModule)) == openable
+    assert validate_routing({"action": "open_module", "target": "reload"}, "x") is None
 
 
 def test_parse_intent_falls_back_to_general_on_invalid_model_output(monkeypatch):
