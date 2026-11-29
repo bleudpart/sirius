@@ -267,6 +267,14 @@ def _csv_lines(records: list[EtiquetteResponse]) -> Iterator[str]:
         yield buffer.getvalue()
 
 
+def registry_records(
+    db: Session, scope: str, prefix: str, date_debut: date | None = None, date_fin: date | None = None,
+    terme: str | None = None, non_conforme_seul: bool = False, categorie: str | None = None,
+) -> list[EtiquetteResponse]:
+    statement = _query(scope, date_debut, date_fin, terme, non_conforme_seul, categorie)
+    return [_response(row, prefix, db=db) for row in db.scalars(statement)]
+
+
 def register_pdf_context(records: list[EtiquetteResponse], date_debut: date | None, date_fin: date | None) -> dict:
     """Contexte du gabarit haccp_register.html : une ligne par etiquette, dans l'ordre du registre."""
     def day(value) -> str:

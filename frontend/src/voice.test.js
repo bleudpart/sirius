@@ -6,6 +6,7 @@ import {
 import { speakNative, stopNativeSpeech } from "./nativeVoice";
 import { KEY_STORAGE_EVENT } from "./apiKeyStorage";
 import { hasNativeRemoteVoice, playNativeRemoteVoice, stopNativeRemoteVoice } from "./nativeRemoteVoice";
+import * as demoMode from "./demoMode";
 
 jest.mock("./nativeRemoteVoice", () => ({
   hasNativeRemoteVoice: jest.fn(() => false),
@@ -38,6 +39,21 @@ beforeEach(() => {
   clock += 600001;
   jest.spyOn(Date, "now").mockReturnValue(clock);
   global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 503 });
+});
+
+test("demo spoken help stays on the native local voice even when a paid voice is configured", () => {
+  const active = jest.spyOn(demoMode, "isDemoActive").mockReturnValue(true);
+  try {
+    speakFr("Voici une vente fictive. Aucune clé n’est utilisée.");
+    speakAsCharacter("Voici une proposition fictive.", { module: "HERMÈS AGORA#" });
+    expect(speakNative).toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(playNativeRemoteVoice).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem("sirius_voice")).name).toBe("fr-FR-Neural2-G");
+  } finally {
+    active.mockRestore();
+    cancelSpeech();
+  }
 });
 
 test("Android transfers the whole bulletin to native playback without WebView audio or watchdogs", async () => {

@@ -4,6 +4,31 @@
 Assistant vocal personnel avec HUD futuriste style « Iron Man ».
 Frontend **React** + Backend **FastAPI** (Python), packagé en application Windows autonome via **Electron**.
 
+### Démonstration guidée sans clé API
+
+Avant de configurer les clés personnelles, « Tester avec des données d’exemple »
+est proposé à la connexion, sur l’écran d’accès et dans la configuration initiale.
+Ce parcours visiteur ne demande aucun compte : il présente deux écritures Finance,
+deux étiquettes HACCP (dont une DLC proche), une proposition AGORA exportable en PDF
+et deux faits datés reliés par un même lot dans la Sentinelle.
+
+Les exemples portent un périmètre `demo:<identifiant aléatoire>` dans une base
+SQLite distincte, `demonstration/guided_demo.sqlite3`, sous le répertoire de données
+du backend. Les routes fermées `/api/demo/*` n’accèdent ni aux dossiers réels, ni
+aux fournisseurs IA, ni aux clés du serveur. Les commandes sont locales et l’aide
+parlée utilise uniquement la voix locale de Windows ou Android, en deux phrases
+maximum. OCR/photo, dictée, paiements, envoi d’e-mails et impression réelle restent
+désactivés. Les exports sont marqués fictifs ; leur repli HTML imprimable reste disponible.
+Sur Android, une connexion au backend ΣIRIUS est nécessaire : ce n’est pas un mode hors ligne.
+
+« Quitter la démo et nettoyer les données » supprime tous les exemples du visiteur,
+sans modifier les autres visiteurs, les comptes, les clés ou les préférences.
+La configuration des vraies clés reste bloquée tant que ce nettoyage n’est pas confirmé.
+Les données expirent après deux heures et sont nettoyées lors du prochain accès ou
+démarrage de démo. Un accusé technique anonyme, contenant seulement le hachage du
+jeton et son expiration, permet de réessayer la sortie si sa réponse réseau est perdue.
+Les installateurs Windows et Android doivent être reconstruits pour embarquer cette nouvelle interface.
+
 ### Musique d'ambiance
 
 L'ambiance principale utilise le morceau « Zirius themes » fourni par Daniel,

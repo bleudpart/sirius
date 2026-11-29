@@ -5,6 +5,7 @@ import { Capacitor } from "@capacitor/core";
 import { applyFrenchPhonetics, normalizeFrenchElisions } from "./phoneticFr";
 import { connectVoiceEqualizer } from "./voiceEqualizer";
 import { speakNative, stopNativeSpeech } from "./nativeVoice";
+import { isDemoActive } from "./demoMode";
 import { hasNativeRemoteVoice, playNativeRemoteVoice, stopNativeRemoteVoice } from "./nativeRemoteVoice";
 import { API_BASE_URL } from "./lib/api";
 import { KEY_STORAGE_EVENT, loadApiKeys } from "./apiKeyStorage";
@@ -164,6 +165,7 @@ const isBrowserVoice = (name) => name === "browser" || name === "browser-female"
 const getBrowserGender = (name) => name === "browser-female" ? "female" : "male";
 
 export const loadVoiceConfig = () => {
+  if (isDemoActive()) return { ...DEFAULT_VOICE };
   try {
     const saved = JSON.parse(localStorage.getItem("sirius_voice")) || null;
     const isLegacyDefault = saved

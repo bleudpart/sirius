@@ -5,6 +5,7 @@ import { Brain, CheckCircle2, Loader2, Mic, Rocket, Volume2, XCircle } from "luc
 import { API_BASE_URL } from "@/lib/api";
 import { readAccountSetup } from "@/accountSetup";
 import { loadApiKeys } from "@/apiKeyStorage";
+import { requestDemoStart } from "@/demoMode";
 import { speakFr } from "@/voice";
 import { withBackendResponse } from "@/lib/backendRequest";
 
@@ -181,6 +182,8 @@ export default function FirstRunWizard({ userName = "", userEmail = "", keys = {
       <div className="setup-grid-bg" />
       <div className="setup-card fw-card">
         <h1 className="setup-title">BIENVENUE DANS ΣIRIUS</h1>
+        {!Object.values(loadApiKeys()).some(Boolean) && <button type="button" className="fw-secondary"
+          onClick={requestDemoStart}>Tester avec des données d’exemple</button>}
         <ol className="fw-steps">
           <Step index={0} current={step} label="Cerveau" />
           <Step index={1} current={step} label="Micro" />

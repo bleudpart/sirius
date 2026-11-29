@@ -1,0 +1,16 @@
+.guided-demo { height: 100dvh; overflow-y: auto; box-sizing: border-box; padding: 16px; color: var(--workspace-text, #dcebf5); background: var(--workspace-surface, #07121d); font-family: var(--workspace-font, "Segoe UI", sans-serif); }
+.guided-demo-banner, .guided-demo-tabs, .guided-demo-guidance, .guided-demo-command { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.guided-demo-banner { position: sticky; top: 0; z-index: 2; justify-content: space-between; padding: 12px; background: #07121d; border: 1px solid var(--workspace-line, rgba(197, 160, 89, .34)); border-radius: 12px; }
+.guided-demo-banner span { display: inline-flex; align-items: center; gap: 8px; }
+.guided-demo button { min-height: 44px; color: inherit; background: rgba(120, 220, 240, .08); border: 1px solid var(--workspace-line, rgba(197, 160, 89, .34)); border-radius: 8px; padding: 9px 12px; cursor: pointer; }
+.guided-demo button:disabled { opacity: .5; cursor: wait; }
+.guided-demo button[aria-current="step"] { background: rgba(120, 220, 240, .2); }
+.guided-demo-notice { font-size: .9rem; opacity: .8; }
+.guided-demo-guidance { margin: 16px 0; padding: 12px; border-left: 2px solid #91e6f2; }
+.guided-demo-guidance p { flex: 1 1 300px; }
+.guided-demo-module { padding: 12px; border: 1px solid rgba(120, 220, 240, .2); border-radius: 12px; overflow: auto; }
+.guided-demo-module .agora-screen { position: static; width: auto; height: auto; }
+.guided-demo-module .ag-col { flex: 1; min-width: 0; }
+.guided-demo-command { margin-top: 16px; }
+.guided-demo-command input { min-width: 0; flex: 1 1 240px; padding: 10px; color: inherit; background: rgba(255, 255, 255, .05); border: 1px solid rgba(120, 220, 240, .3); border-radius: 8px; }
+.guided-demo [role="alert"] { color: #ffc080; }

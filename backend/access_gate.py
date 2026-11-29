@@ -34,7 +34,7 @@ OFFLINE_DETAIL = "Connexion à ΣIRIUS Cloud nécessaire pour vérifier votre ac
 # Routes toujours ouvertes : compte, paiement, liaison Cloud, santé, export et suppression des données.
 OPEN_PREFIXES = (
     "/api/auth/", "/api/access/", "/api/licenses/", "/api/public/", "/api/stripe/",
-    "/api/payments/", "/api/cloud/", "/api/health", "/api/version",
+    "/api/payments/", "/api/cloud/", "/api/health", "/api/version", "/api/demo/",
 )
 
 _CACHE_TTL = 600

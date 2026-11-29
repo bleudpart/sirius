@@ -6,8 +6,63 @@ jest.mock("./components/ReactorVisuals", () => ({
   CoreRings: () => null,
   ReactorCore: () => null,
 }));
+jest.mock("./GuidedDemo", () => ({ __esModule: true, default: () => <div data-testid="demo-shell">Démo isolée</div> }));
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+test("a restored guest demo does not mount the real application or bootstrap an account", async () => {
+  const originalFetch = global.fetch;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const fetch = jest.fn();
+  const { exitDemo } = require("./demoMode");
+  sessionStorage.setItem("sirius_guided_demo", JSON.stringify({ id: "visitor", token: "visitor-token", is_demo: true }));
+  global.fetch = fetch;
+  try {
+    await act(async () => root.render(<AuthGate><div>Real application</div></AuthGate>));
+    expect(container.querySelector('[data-testid="demo-shell"]')).not.toBeNull();
+    expect(container.textContent).not.toContain("Real application");
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    fetch.mockResolvedValue({ ok: true, json: async () => ({ ok: true, cleaned: true }) });
+    await exitDemo();
+    global.fetch = originalFetch;
+    container.remove();
+  }
+});
+
+test("guest requests carry only the demo credential and a 401 never triggers real authentication", async () => {
+  const originalFetch = window.fetch;
+  const originalFlag = window.__siriusApiFetchPatched;
+  const nativeFetch = jest.fn().mockResolvedValueOnce({
+    ok: true, status: 200, json: async () => ({ id: "visitor", token: "guest-token", is_demo: true }),
+  }).mockResolvedValue({ ok: false, status: 401 });
+  window.fetch = nativeFetch;
+  delete window.__siriusApiFetchPatched;
+  try {
+    let demo;
+    jest.isolateModules(() => { require("./AuthGate"); demo = require("./demoMode"); });
+    await demo.startDemo();
+    await window.fetch(new Request("http://127.0.0.1:8001/api/chat", {
+      method: "POST", body: "{}",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer real-account", "X-Sirius-OpenAI-Key": "personal-key" },
+    }));
+    expect(nativeFetch).toHaveBeenCalledTimes(2);
+    expect(nativeFetch.mock.calls[1][0].url).toBe("http://127.0.0.1:8001/api/demo/chat");
+    const options = nativeFetch.mock.calls[1][1];
+    expect(options.credentials).toBe("omit");
+    expect(options.headers.get("X-Sirius-Demo-Session")).toBe("guest-token");
+    expect(options.headers.get("Content-Type")).toBe("application/json");
+    expect(options.headers.get("Authorization")).toBeNull();
+    expect(options.headers.get("X-Sirius-OpenAI-Key")).toBeNull();
+  } finally {
+    sessionStorage.removeItem("sirius_guided_demo");
+    window.fetch = originalFetch;
+    if (originalFlag === undefined) delete window.__siriusApiFetchPatched;
+    else window.__siriusApiFetchPatched = originalFlag;
+  }
+});
 
 test("the login shows the requested tagline without the colleague slogan", async () => {
   const originalFetch = global.fetch;

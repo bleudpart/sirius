@@ -46,7 +46,7 @@ const TITLES = {
   offline: "Vérification de votre accès impossible",
 };
 
-export default function AccessLock({ status, accountEmail = "", onRefresh, onLogout, onProfile }) {
+export default function AccessLock({ status, accountEmail = "", onRefresh, onLogout, onProfile, onDemo, demoBusy = false, demoError = "" }) {
   const [mode, setMode] = useState("login");
   const [form, setForm] = useState({ email: accountEmail, password: "", name: "" });
   const [busy, setBusy] = useState(false);
@@ -148,6 +148,10 @@ export default function AccessLock({ status, accountEmail = "", onRefresh, onLog
           </div>
         </header>
         <h2 className="auth-sub" id="access-lock-title">{TITLES[state] || TITLES.expired}</h2>
+        {onDemo && <button type="button" className="auth-link" onClick={onDemo} disabled={demoBusy}>
+          {demoBusy ? "Préparation de la démo…" : "Tester avec des données d’exemple"}
+        </button>}
+        {demoError && <p role="alert">{demoError}</p>}
         {state === "unlinked" ? (
           <>
             <p className="auth-tagline">Après 15 jours d'essai, ΣIRIUS demande une licence ou une location. Votre compte permet de vérifier votre accès.</p>

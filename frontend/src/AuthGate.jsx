@@ -1,17 +1,19 @@
 // © 2026 Daniel Partel – ΣIRIUS Assistant. Tous droits réservés.
 // Porte d'authentification : connexion email/mot de passe + Microsoft, profil et déconnexion.
-import { useCallback, useEffect, useState, createContext, useContext } from "react";
+import { useCallback, useEffect, useState, createContext, useContext, lazy, Suspense } from "react";
 import { Download, LogIn, LogOut, Trash2, User, Save } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { BACKEND_BASE_URL, resolveBackendUrl } from "@/lib/api";
 import { CoreRings, ReactorCore } from "@/components/ReactorVisuals";
-import { lockApiKeys, personalVisionHeaders, setKeyAccount } from "@/apiKeyStorage";
+import { hasSavedPersonalKeys, loadApiKeys, lockApiKeys, personalVisionHeaders, setKeyAccount, KEY_STORAGE_EVENT } from "@/apiKeyStorage";
+import { demoSession, DEMO_START_EVENT, exitDemo, restoreDemoSession, startDemo } from "@/demoMode";
 import { isNativeSession, nativeSessionHeaders, setNativeRefreshToken, setSessionToken } from "@/lib/sessionToken";
 import AccessLock, { accessLabel, fetchAccessStatus } from "@/AccessLock";
 
 const API = BACKEND_BASE_URL;
 const BACKEND_URL_PREFIX = `${BACKEND_BASE_URL.replace(/\/$/, "")}/`;
 const LOCAL_BACKEND = /^(https?:\/\/)?(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(BACKEND_BASE_URL);
+const GuidedDemo = lazy(() => import("./GuidedDemo"));
 export const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
 
@@ -56,6 +58,7 @@ if (!window[SIRIUS_FETCH_PATCH_FLAG]) {
     const url = typeof input === "string" ? input : input.url || "";
     const resolvedUrl = resolveBackendUrl(url);
     const isBackendRequest = resolvedUrl.startsWith(BACKEND_URL_PREFIX);
+    const isDemoRequest = resolvedUrl.startsWith(`${BACKEND_URL_PREFIX}api/demo/`);
     const isAuthRequest = resolvedUrl.startsWith(`${BACKEND_URL_PREFIX}api/auth/`);
     const resolvedInput = typeof input === "string"
       ? resolvedUrl
@@ -65,7 +68,7 @@ if (!window[SIRIUS_FETCH_PATCH_FLAG]) {
     const anonymous = options.credentials === "omit"
       || (options.credentials === undefined && resolvedInput instanceof Request && resolvedInput.credentials === "omit");
     const requestOptions = isBackendRequest && !anonymous
-      ? { ...options, credentials: "include" }
+      ? { ...options, credentials: isDemoRequest ? "omit" : "include" }
       : options;
     const applyNativeSession = () => {
       const nativeHeaders = isAuthRequest ? nativeSessionHeaders() : {};
@@ -86,6 +89,17 @@ if (!window[SIRIUS_FETCH_PATCH_FLAG]) {
       applyVisionKey();
     };
     const applyVisionKey = () => {
+      const demo = demoSession();
+      if (isDemoRequest && demo) {
+        const headers = new Headers(requestOptions.headers || (resolvedInput instanceof Request ? resolvedInput.headers : undefined));
+        headers.delete("Authorization");
+        for (const name of Array.from(headers.keys())) {
+          if (/^x-sirius-.*key$/i.test(name)) headers.delete(name);
+        }
+        headers.set("X-Sirius-Demo-Session", demo.token);
+        requestOptions.headers = headers;
+        return;
+      }
       const visionHeaders = isBackendRequest ? personalVisionHeaders(resolvedUrl.slice(BACKEND_URL_PREFIX.length)) : {};
       if (!Object.keys(visionHeaders).length) return;
       const headers = new Headers(
@@ -97,14 +111,14 @@ if (!window[SIRIUS_FETCH_PATCH_FLAG]) {
       requestOptions.headers = headers;
     };
     const applyAccessToken = () => {
-      if (!isBackendRequest || !siriusAccessToken) return;
+      if (!isBackendRequest || isDemoRequest || !siriusAccessToken) return;
       const headers = new Headers(
         options.headers || (resolvedInput instanceof Request ? resolvedInput.headers : undefined)
       );
       if (!headers.has("Authorization")) headers.set("Authorization", `Bearer ${siriusAccessToken}`);
       requestOptions.headers = headers;
     };
-    if (!anonymous) applyHeaders();
+    if (!anonymous || isDemoRequest) applyHeaders();
     const retryInput = resolvedInput instanceof Request ? resolvedInput.clone() : resolvedInput;
     const response = await nativeFetch(resolvedInput, requestOptions);
 
@@ -112,7 +126,7 @@ if (!window[SIRIUS_FETCH_PATCH_FLAG]) {
     if (isBackendRequest && response.status === 402) {
       window.dispatchEvent(new CustomEvent(ACCESS_BLOCKED_EVENT));
     }
-    if (!isBackendRequest || isAuthRequest || response.status !== 401) return response;
+    if (!isBackendRequest || isAuthRequest || isDemoRequest || demoSession() || response.status !== 401) return response;
 
     const bootstrap = await requestLocalSession();
     if (!bootstrap.response.ok) return response;
@@ -147,7 +161,7 @@ function syncLocalProfile(user) {
   } catch (e) { localStorage.setItem("sirius_profile", JSON.stringify({ name: user.name })); }
 }
 
-export function AuthScreen({ onAuth, accountOnly = false }) {
+export function AuthScreen({ onAuth, accountOnly = false, onDemo, demoBusy = false, demoError = "" }) {
   const [form, setForm] = useState({ name: "", email: "", password: "", confirmPassword: "" });
   const [mfaCode, setMfaCode] = useState("");
   const [resetCode, setResetCode] = useState("");
@@ -264,6 +278,9 @@ export function AuthScreen({ onAuth, accountOnly = false }) {
             <LogIn size={15} /> {resetMode ? (resetCodeSent ? "VALIDER LE NOUVEAU MOT DE PASSE" : "RECEVOIR UN CODE") : (registerMode ? "CRÉER MON COMPTE" : (LOCAL_BACKEND && !accountOnly && !form.email.trim() ? "SE CONNECTER AU PC" : "SE CONNECTER"))}
           </button>
         </form>
+        {onDemo && <button type="button" className="auth-link" disabled={demoBusy} onClick={onDemo}
+          data-testid="auth-demo-start">{demoBusy ? "Préparation de la démo…" : "Tester avec des données d’exemple"}</button>}
+        {demoError && <p role="alert">{demoError}</p>}
         {!registerMode && (
           <button className="auth-link" onClick={() => { setResetMode(!resetMode); setResetCodeSent(false); setResetCode(""); setErr(""); }}>
             {resetMode ? "Retour à la connexion" : "Mot de passe oublié ?"}
@@ -413,6 +430,31 @@ export default function AuthGate({ children }) {
   const [checking, setChecking] = useState(true);
   const [showProfile, setShowProfile] = useState(false);
   const [access, setAccess] = useState(null);
+  const [demo, setDemo] = useState(null);
+  const [demoBusy, setDemoBusy] = useState(false);
+  const [demoError, setDemoError] = useState("");
+  const [hasKeys, setHasKeys] = useState(() => Object.values(loadApiKeys()).some(Boolean) || hasSavedPersonalKeys());
+  useEffect(() => {
+    const update = () => setHasKeys(Object.values(loadApiKeys()).some(Boolean) || hasSavedPersonalKeys());
+    window.addEventListener(KEY_STORAGE_EVENT, update);
+    return () => window.removeEventListener(KEY_STORAGE_EVENT, update);
+  }, []);
+  const beginDemo = useCallback(async () => {
+    if (demoBusy) return;
+    setDemoError("");
+    if (Object.values(loadApiKeys()).some(Boolean) || hasSavedPersonalKeys()) {
+      setDemoError("La démo de premier démarrage est proposée avant la configuration des clés.");
+      return;
+    }
+    setDemoBusy(true);
+    try { setDemo(await startDemo()); }
+    catch (failure) { setDemoError(failure.message); if (demoSession()) setDemo(demoSession()); }
+    finally { setDemoBusy(false); }
+  }, [demoBusy]);
+  useEffect(() => {
+    window.addEventListener(DEMO_START_EVENT, beginDemo);
+    return () => window.removeEventListener(DEMO_START_EVENT, beginDemo);
+  }, [beginDemo]);
 
   const userKey = user ? user.user_id || user.email : "";
   const refreshAccess = useCallback(async (refresh = false) => {
@@ -422,7 +464,7 @@ export default function AuthGate({ children }) {
   }, []);
 
   useEffect(() => {
-    if (!userKey) {
+    if (!userKey || demo) {
       setAccess(null);
       return undefined;
     }
@@ -434,11 +476,20 @@ export default function AuthGate({ children }) {
       window.removeEventListener(ACCESS_BLOCKED_EVENT, onBlocked);
       window.clearInterval(timer);
     };
-  }, [userKey, refreshAccess]);
+  }, [userKey, refreshAccess, demo]);
 
   useEffect(() => {
     let cancelled = false;
     const authenticate = async () => {
+      try {
+        const savedDemo = restoreDemoSession();
+        if (savedDemo) {
+          if (!cancelled) { setDemo(savedDemo); setChecking(false); }
+          return;
+        }
+      } catch (failure) {
+        if (!cancelled) setDemoError(failure.message);
+      }
       try {
         const bootstrap = await requestLocalSession();
         let authenticatedUser = bootstrap.user;
@@ -494,10 +545,18 @@ export default function AuthGate({ children }) {
   if (checking) {
     return <div className="auth-screen"><div className="auth-checking" data-testid="auth-checking">Vérification de la session…</div></div>;
   }
+  if (demo) return <AuthContext.Provider value={{ user: { user_id: demo.id, role: "demo", name: "Visiteur" } }}>
+    <Suspense fallback={<p role="status">Ouverture de la démonstration…</p>}>
+      <GuidedDemo initialError={demoError} onExit={async () => {
+        await exitDemo();
+        window.location.reload();
+      }} />
+    </Suspense>
+  </AuthContext.Provider>;
   if (!user) return <AuthScreen onAuth={(next) => {
     setKeyAccount(next.user_id || next.email);
     setUser(next);
-  }} />;
+  }} onDemo={!hasKeys ? beginDemo : undefined} demoBusy={demoBusy} demoError={demoError} />;
   const chipName = user.role === "admin" && user.name?.trim().toLowerCase() === "daniel"
     ? "Daniel Partel"
     : user.name || user.email;
@@ -506,7 +565,8 @@ export default function AuthGate({ children }) {
     return (
       <>
         <AccessLock status={access} accountEmail={user.email} onRefresh={() => refreshAccess(true)}
-          onLogout={LOCAL_BACKEND ? null : logout} onProfile={() => setShowProfile(true)} />
+          onLogout={LOCAL_BACKEND ? null : logout} onProfile={() => setShowProfile(true)}
+          onDemo={!hasKeys ? beginDemo : undefined} demoBusy={demoBusy} demoError={demoError} />
         {showProfile && <ProfilePanel user={user} access={access} onClose={() => setShowProfile(false)} onUpdate={setUser} onLogout={logout} />}
       </>
     );
@@ -515,6 +575,8 @@ export default function AuthGate({ children }) {
   return (
     <AuthContext.Provider value={{ user, setUser, logout, openProfile: () => setShowProfile(true) }}>
       {children}
+      {demoBusy && <p role="status">Préparation de la démonstration…</p>}
+      {demoError && <p role="alert">{demoError}</p>}
       <button className="auth-chip" onClick={() => setShowProfile(true)} title="Mon profil" data-testid="auth-user-chip">
         {user.picture ? <img src={user.picture} alt="" /> : <User size={13} />}
         <span>{chipName}</span>

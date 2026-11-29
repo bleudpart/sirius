@@ -24,7 +24,7 @@ function AccessNotice({ title, message, alert = false, onDemo }) {
   </div>;
 }
 
-export default function CompanyFinanceDashboard() {
+export default function CompanyFinanceDashboard({ guidedDemo = false }) {
   const [today] = useState(localToday);
   const [mode, setMode] = useState("real");
   const [view, setView] = useState("dashboard");
@@ -117,13 +117,13 @@ export default function CompanyFinanceDashboard() {
 
     <div className="numm-tech-toolbar company-finance-toolbar">
       <div role="group" aria-label="Données affichées">
-        <button type="button" aria-pressed={!demo} onClick={() => switchMode("real")}><Building2 size={16} aria-hidden="true" /> Mon entreprise</button>
-        <button type="button" aria-pressed={demo} onClick={openDemo}><FlaskConical size={16} aria-hidden="true" /> Démonstration fictive</button>
+        <button type="button" aria-pressed={!demo} onClick={() => switchMode("real")}><Building2 size={16} aria-hidden="true" /> {guidedDemo ? "Entreprise fictive" : "Mon entreprise"}</button>
+        {!guidedDemo && <button type="button" aria-pressed={demo} onClick={openDemo}><FlaskConical size={16} aria-hidden="true" /> Démonstration fictive</button>}
       </div>
       <div role="group" aria-label="Affichage">
         <button type="button" aria-pressed={view === "dashboard"} onClick={() => setView("dashboard")}><LayoutDashboard size={16} aria-hidden="true" /> Tableau de bord</button>
-        <button type="button" aria-pressed={view === "entries"} onClick={() => setView("entries")}><PencilLine size={16} aria-hidden="true" /> Saisie & imports</button>
-        <button type="button" aria-pressed={view === "simulation"} onClick={() => setView("simulation")}><Calculator size={16} aria-hidden="true" /> Simulation</button>
+        {!guidedDemo && <button type="button" aria-pressed={view === "entries"} onClick={() => setView("entries")}><PencilLine size={16} aria-hidden="true" /> Saisie & imports</button>}
+        {!guidedDemo && <button type="button" aria-pressed={view === "simulation"} onClick={() => setView("simulation")}><Calculator size={16} aria-hidden="true" /> Simulation</button>}
       </div>
     </div>
 

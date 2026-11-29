@@ -156,7 +156,7 @@ function AgoraCoach() {
   );
 }
 
-export default function AgoraPipeline({ onClose, onOpenThemis }) {
+export default function AgoraPipeline({ onClose, onOpenThemis, guidedDemo = false }) {
   const [view, setView] = useState("pipeline");
   const [deals, setDeals] = useState([]);
   const [stages, setStages] = useState([]);
@@ -211,7 +211,7 @@ export default function AgoraPipeline({ onClose, onOpenThemis }) {
       setPayStatus(d.deals || {});
     } catch (e) { /* hors ligne */ }
   }, []);
-  useEffect(() => { loadPayments(); }, [loadPayments]);
+  useEffect(() => { if (!guidedDemo) loadPayments(); }, [loadPayments, guidedDemo]);
   useEffect(() => {
     if (!payLink) return;
     const iv = setInterval(async () => {
@@ -396,19 +396,20 @@ export default function AgoraPipeline({ onClose, onOpenThemis }) {
   const totalActive = deals.filter((d) => ACTIVE_STAGES.includes(d.etape)).reduce((s, d) => s + (d.valeur || 0), 0);
   const totalWon = deals.filter((d) => d.etape === "GAGNÉ").reduce((s, d) => s + (d.valeur || 0), 0);
   const lateCount = deals.filter(isLate).length;
+  const shownStages = guidedDemo ? stages.filter((stage) => deals.some((deal) => deal.etape === stage)) : stages;
 
   return (
-    <div className="prime-screen agora-screen" data-testid="agora-pipeline">
+    <div className={`${guidedDemo ? "" : "prime-screen "}agora-screen`} data-testid="agora-pipeline">
       <header className="zeus-head">
         <div className="oracle-title font-divine" data-module-name="HERMÈS AGORA"><TrendingUp size={20} /> HERMÈS AGORA <span className="module-function">— {view === "pipeline" ? "PIPELINE DE VENTE" : view === "coach" ? "COACHING OBJECTIONS" : "ENCAISSEMENTS"}</span></div>
-        <button className="setup-close zeus-close" onClick={onClose} data-testid="agora-close-btn"><X size={18} /></button>
+        {!guidedDemo && <button className="setup-close zeus-close" onClick={onClose} data-testid="agora-close-btn"><X size={18} /></button>}
       </header>
 
       <div className="ag-views">
         <button className={view === "pipeline" ? "active" : ""} onClick={() => setView("pipeline")} data-testid="agora-view-pipeline">PIPELINE</button>
-        <button className={view === "coach" ? "active" : ""} onClick={() => setView("coach")} data-testid="agora-view-coach"><Swords size={12} /> COACHING</button>
-        <button className={view === "paiements" ? "active" : ""} onClick={() => setView("paiements")} data-testid="agora-view-paiements"><Euro size={12} /> ENCAISSEMENTS</button>
-        {view === "pipeline" && (
+        {!guidedDemo && <button className={view === "coach" ? "active" : ""} onClick={() => setView("coach")} data-testid="agora-view-coach"><Swords size={12} /> COACHING</button>}
+        {!guidedDemo && <button className={view === "paiements" ? "active" : ""} onClick={() => setView("paiements")} data-testid="agora-view-paiements"><Euro size={12} /> ENCAISSEMENTS</button>}
+        {!guidedDemo && view === "pipeline" && (
           <a className="ag-export" href={`${API}/agora/deals/export.csv`} download="pipeline-agora.csv" data-testid="agora-export-csv">
             <Download size={12} /> EXPORT CSV
           </a>
@@ -453,7 +454,7 @@ export default function AgoraPipeline({ onClose, onOpenThemis }) {
             <div className="ag-stat" data-testid="agora-stat-pipeline"><span>PIPELINE ACTIF</span><b>{euro(totalActive)}</b></div>
             <div className="ag-stat won" data-testid="agora-stat-won"><span>GAGNÉ</span><b>{euro(totalWon)}</b></div>
             <div className={`ag-stat ${lateCount ? "late" : ""}`} data-testid="agora-stat-late"><span>RELANCES EN RETARD</span><b>{lateCount}</b></div>
-            <div className="ag-stat obj" data-testid="agora-stat-objectif" onClick={() => { if (!objEditing) { setObjEdit(String(objectif?.montant || "")); setObjEditing(true); } }}>
+            <div className="ag-stat obj" data-testid="agora-stat-objectif" onClick={() => { if (!guidedDemo && !objEditing) { setObjEdit(String(objectif?.montant || "")); setObjEditing(true); } }}>
               <span><Target size={10} /> OBJECTIF DU MOIS</span>
               {objEditing ? (
                 <span className="ag-obj-edit" onClick={(e) => e.stopPropagation()}>
@@ -474,7 +475,7 @@ export default function AgoraPipeline({ onClose, onOpenThemis }) {
             </div>
           </div>
 
-          <div className="ag-form" data-testid="agora-add-form">
+          {!guidedDemo && <div className="ag-form" data-testid="agora-add-form">
             <input placeholder="Prospect *" value={form.nom} onChange={(e) => setForm({ ...form, nom: e.target.value })} data-testid="agora-input-nom" />
             <input placeholder="Entreprise" value={form.entreprise} onChange={(e) => setForm({ ...form, entreprise: e.target.value })} data-testid="agora-input-entreprise" />
             <input placeholder="E-mail" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} data-testid="agora-input-email" />
@@ -485,11 +486,11 @@ export default function AgoraPipeline({ onClose, onOpenThemis }) {
             </label>
             <input placeholder="Note" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} data-testid="agora-input-note" />
             <button onClick={addDeal} disabled={busy || !form.nom.trim()} data-testid="agora-add-btn"><Plus size={14} /> AJOUTER</button>
-          </div>
+          </div>}
           {err && <div className="ag-err" data-testid="agora-error">{err}</div>}
 
           <div className="ag-board" data-testid="agora-board">
-            {stages.map((st) => {
+            {shownStages.map((st) => {
               const list = deals.filter((d) => d.etape === st);
               const sum = list.reduce((s, d) => s + (d.valeur || 0), 0);
               return (
@@ -502,9 +503,9 @@ export default function AgoraPipeline({ onClose, onOpenThemis }) {
                     <div className={`ag-card ${isLate(d) ? "late" : ""}`} key={d.id} data-testid={`agora-deal-${d.id}`}>
                       <div className="ag-card-top">
                         <b>{d.nom}</b>
-                        <ConfirmButton className="ag-del" title="Supprimer" testId={`agora-del-${d.id}`} onConfirm={() => del(d)}>
+                        {!guidedDemo && <ConfirmButton className="ag-del" title="Supprimer" testId={`agora-del-${d.id}`} onConfirm={() => del(d)}>
                           <Trash2 size={12} />
-                        </ConfirmButton>
+                        </ConfirmButton>}
                       </div>
                       {d.entreprise && <div className="ag-card-ent">{d.entreprise}</div>}
                       <div className="ag-card-val">{euro(d.valeur)}</div>
@@ -582,10 +583,10 @@ export default function AgoraPipeline({ onClose, onOpenThemis }) {
                           )}
                         </div>
                       )}
-                      <div className="ag-card-actions">
+                      {!guidedDemo && <div className="ag-card-actions">
                         <button onClick={() => move(d, -1)} disabled={stages.indexOf(st) === 0} data-testid={`agora-prev-${d.id}`}><ChevronLeft size={13} /></button>
                         <button onClick={() => move(d, 1)} disabled={stages.indexOf(st) === stages.length - 1} data-testid={`agora-next-${d.id}`}><ChevronRight size={13} /></button>
-                      </div>
+                      </div>}
                     </div>
                   ))}
                   {!list.length && <div className="ag-empty">—</div>}

@@ -17,6 +17,7 @@ import AccountServices from "@/AccountServices";
 import VaultControls, { persistPersonalKeys } from "@/VaultControls";
 import PrivacyData from "@/PrivacyData";
 import { EMAIL_HELP_URL } from "@/helpLinks";
+import { requestDemoStart } from "@/demoMode";
 
 const TABS = [
   { id: "profil", label: "PROFIL", Icon: User },
@@ -428,6 +429,8 @@ export default function SiriusSetup({ initialProfile, initialKeys, initialTab = 
     <div className="setup-screen" data-testid="sirius-setup">
       <div className="setup-grid-bg" />
       <form className="setup-card" onSubmit={submit}>
+        {!Object.values(keys).some(Boolean) && <button type="button" className="setup-io-btn"
+          onClick={requestDemoStart}>Tester avec des données d’exemple</button>}
         {isEdit && (
           <button type="button" className="setup-close" onClick={onCancel} data-testid="setup-close" aria-label="Fermer">
             <X size={20} />

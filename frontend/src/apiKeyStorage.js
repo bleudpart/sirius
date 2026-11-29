@@ -1,6 +1,7 @@
 import { BACKEND_BASE_URL } from "@/lib/api";
 import { validateVaultKeys } from "@/configurationVault";
 import { openKeys, sealKeys } from "@/deviceKeyStore";
+import { isDemoActive } from "@/demoMode";
 
 const STORAGE_KEY = "sirius_keys";
 let sessionKeys = {};
@@ -73,17 +74,19 @@ export function hasSavedPersonalKeys() {
   return !!accountId && !!localStorage.getItem(deviceKeysStorageKey());
 }
 
-export async function savePersonalKeys(keys, expectedStorageKey = deviceKeysStorageKey()) {
+export async function savePersonalKeys(keys, expectedStorageKey) {
+  if (isDemoActive()) throw new Error("Quittez la démo et confirmez le nettoyage avant d’enregistrer vos clés.");
+  const targetStorageKey = expectedStorageKey === undefined ? deviceKeysStorageKey() : expectedStorageKey;
   const filled = Object.fromEntries(Object.entries(validateVaultKeys(keys)).filter(([, value]) => value));
   if (!Object.keys(filled).length) {
     forgetPersonalKeys();
     return filled;
   }
   const envelope = await sealKeys(filled);
-  if (deviceKeysStorageKey() !== expectedStorageKey) {
+  if (deviceKeysStorageKey() !== targetStorageKey) {
     throw new Error("Le compte a changé. Enregistrez à nouveau vos clés.");
   }
-  localStorage.setItem(expectedStorageKey, JSON.stringify(envelope));
+  localStorage.setItem(targetStorageKey, JSON.stringify(envelope));
   saveApiKeys(filled);
   removeLegacyKeys();
   return filled;

@@ -76,6 +76,18 @@ class SentinelEnrichmentError(RuntimeError):
     """Échec attendu d'un enrichisseur BYOK ; le fait local reste enregistrable."""
 
 
+def delete_sentinel_scope(connection: sqlite3.Connection, scope: str) -> None:
+    """Participe a la transaction de purge du bac a sable, avec FK actives."""
+    scope = _check_scope(scope)
+    connection.execute(
+        "DELETE FROM sm_mentions WHERE episode_id IN (SELECT id FROM sm_episodes WHERE scope=?)",
+        (scope,),
+    )
+    connection.execute("DELETE FROM sm_episodes WHERE scope=?", (scope,))
+    connection.execute("DELETE FROM sm_entities WHERE scope=?", (scope,))
+    connection.execute("DELETE FROM sm_invalidations WHERE scope=?", (scope,))
+
+
 def _fold(text: str) -> str:
     decomposed = unicodedata.normalize("NFKD", text)
     return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()

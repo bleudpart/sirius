@@ -1,5 +1,6 @@
 // © 2026 Daniel Partel – ΣIRIUS Assistant. Logiciel protégé.
 // Centralisation du pipeline réseau HTTP & Timeout de sécurité
+import { demoRequestUrl } from "../demoMode";
 
 const isNativeApp = typeof window !== "undefined"
   && window.location.hostname === "localhost"
@@ -17,7 +18,7 @@ export const websocketUrl = (apiPath) => {
   return url.toString();
 };
 
-export const resolveBackendUrl = (url) => {
+const resolveBaseUrl = (url) => {
   if (typeof url !== "string") return url;
   if (isNativeApp && /^http:\/\/(?:127\.0\.0\.1|localhost):8001(?=\/|$)/.test(url)) {
     return url.replace(/^http:\/\/(?:127\.0\.0\.1|localhost):8001/, BACKEND_BASE_URL);
@@ -28,6 +29,8 @@ export const resolveBackendUrl = (url) => {
   }
   return url;
 };
+
+export const resolveBackendUrl = (url) => demoRequestUrl(resolveBaseUrl(url), BACKEND_BASE_URL);
 
 /**
  * Envoie une commande au serveur Cloud / Backend Sirius avec contrôle de timeout.

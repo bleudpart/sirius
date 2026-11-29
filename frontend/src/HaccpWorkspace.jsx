@@ -33,7 +33,7 @@ async function checked(response) {
   return response;
 }
 
-export default function HaccpWorkspace({ standalone = false, captureRequest = 0, initialTab = "simple", onDirtyChange }) {
+export default function HaccpWorkspace({ standalone = false, captureRequest = 0, initialTab = "simple", onDirtyChange, guidedDemo = false }) {
   const [tab, setTab] = useState(initialTab);
   const currentTab = useRef(tab);
   const relevesDirty = useRef(false);
@@ -149,7 +149,7 @@ export default function HaccpWorkspace({ standalone = false, captureRequest = 0,
           : { items: [] };
         const sites = (Array.isArray(sitesResponse.items) ? sitesResponse.items : [])
           .filter((site) => site.active && typeof site.name === "string" && site.name.trim());
-        const remembered = localStorage.getItem("sirius.haccp.establishment") || "";
+        const remembered = guidedDemo ? "" : localStorage.getItem("sirius.haccp.establishment") || "";
         let selected = "";
         let options = [];
         if (sites.length) {
@@ -167,7 +167,7 @@ export default function HaccpWorkspace({ standalone = false, captureRequest = 0,
         if (active) {
           setEstablishmentError(failure.message);
           setEstablishmentOptions([]);
-          setEstablishmentDraft(localStorage.getItem("sirius.haccp.establishment") || companyName);
+          setEstablishmentDraft(guidedDemo ? companyName : localStorage.getItem("sirius.haccp.establishment") || companyName);
         }
       } finally {
         if (active) setEstablishmentLoading(false);
@@ -175,7 +175,7 @@ export default function HaccpWorkspace({ standalone = false, captureRequest = 0,
     };
     void loadEstablishments();
     return () => { active = false; };
-  }, []);
+  }, [guidedDemo]);
   useEffect(() => {
     if (!activeEstablishment) {
       dossierRequest.current += 1;
@@ -184,10 +184,12 @@ export default function HaccpWorkspace({ standalone = false, captureRequest = 0,
       setDossierError("");
       return undefined;
     }
-    localStorage.setItem("sirius.haccp.establishment", activeEstablishment);
-    void loadDossier(activeEstablishment);
+    if (!guidedDemo) {
+      localStorage.setItem("sirius.haccp.establishment", activeEstablishment);
+      void loadDossier(activeEstablishment);
+    }
     return undefined;
-  }, [activeEstablishment, loadDossier]);
+  }, [activeEstablishment, loadDossier, guidedDemo]);
   const openManualDossier = (event) => {
     event.preventDefault();
     const name = establishmentDraft.trim();
@@ -295,6 +297,11 @@ export default function HaccpWorkspace({ standalone = false, captureRequest = 0,
     }
   }, [closingDate]);
   useEffect(() => {
+    if (guidedDemo) void load();
+    // Le premier affichage montre les exemples ; les recherches suivantes restent manuelles.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guidedDemo]);
+  useEffect(() => {
     if (tab === "closing") void loadClosingReport();
   }, [tab, loadClosingReport]);
   async function openClosingRecord(id) {
@@ -350,7 +357,7 @@ export default function HaccpWorkspace({ standalone = false, captureRequest = 0,
       <div><p className="haccp-kicker">ΣIRIUS · HACCP</p><h2>ΣIRIUS · Étiquettes cuisine</h2><p>Réception, ouverture et préparation : gardez la trace.</p></div>
     </header>
     {relevePrintRelay.error && <p role="alert">Relais Word arrêté : {relevePrintRelay.error} Vérifiez le papier, puis désactivez et réactivez le relais dans les relevés.</p>}
-    <nav className="haccp-navigation" aria-label="Parcours des étiquettes">
+    {!guidedDemo && <nav className="haccp-navigation" aria-label="Parcours des étiquettes">
       <button type="button" aria-pressed={tab === "capture"} onClick={() => changeTab("capture")}><Camera size={19} aria-hidden="true" />Réception / Ouverture</button>
       <button type="button" aria-pressed={tab === "preparation"} onClick={() => changeTab("preparation")}><Utensils size={19} aria-hidden="true" />Préparation / DLC</button>
       <button type="button" aria-pressed={simple} onClick={() => changeTab("simple")}><Camera size={19} aria-hidden="true" />Cuisine simplifiée</button>
@@ -360,7 +367,7 @@ export default function HaccpWorkspace({ standalone = false, captureRequest = 0,
       <button type="button" aria-pressed={tab === "entrees"} onClick={() => changeTab("entrees")}><ClipboardList size={19} aria-hidden="true" />Entrées / Stocks</button>
       <button type="button" aria-pressed={tab === "closing"} onClick={() => changeTab("closing")}><ClipboardCheck size={19} aria-hidden="true" />Fin de service</button>
       <button type="button" aria-pressed={tab === "qr"} onClick={() => changeTab("qr")}><QrCode size={19} aria-hidden="true" />QR code Cuisine</button>
-    </nav>
+    </nav>}
     {standalone && wakeLockStatus && <p className="haccp-wake-lock" role="status">{wakeLockStatus}</p>}
     </>}
     {(tab === "capture" || tab === "preparation" || tab === "receptions" || tab === "qr" || tab === "entrees"
@@ -496,7 +503,7 @@ export default function HaccpWorkspace({ standalone = false, captureRequest = 0,
         <label>Au<input type="date" value={filters.date_fin} onChange={(e) => setFilters({ ...filters, date_fin: e.target.value })} /></label>
         <label className="haccp-check haccp-search"><input type="checkbox" checked={filters.non_conforme_seul} onChange={(e) => setFilters({ ...filters, non_conforme_seul: e.target.checked })} /> Anomalies uniquement</label>
         <button className="haccp-primary" type="submit" disabled={busy}><Search size={18} aria-hidden="true" />Rechercher</button>
-        <button type="button" disabled={busy} onClick={exportCsv}><Download size={18} aria-hidden="true" />Exporter le registre CSV de la période</button>
+        {!guidedDemo && <button type="button" disabled={busy} onClick={exportCsv}><Download size={18} aria-hidden="true" />Exporter le registre CSV de la période</button>}
         <button type="button" disabled={busy} onClick={exportPdf}><Download size={18} aria-hidden="true" />Exporter le registre PDF de la période</button>
       </form>
       <p>Dates d’archivage en UTC, fin de journée incluse. L’export couvre toute la période, indépendamment du terme, de la catégorie et du filtre d’anomalie.</p>
@@ -511,7 +518,7 @@ export default function HaccpWorkspace({ standalone = false, captureRequest = 0,
         {record.restaurant_name && <p>Établissement : {record.restaurant_name}</p>}
         {record.commentaire_anomalie && <p>{record.commentaire_anomalie}</p>}
         {record.dlc_secondaire && <p>{record.type_operation === "preparation" ? "DLC de préparation" : "DLC secondaire"} : {new Date(record.dlc_secondaire).toLocaleString("fr-FR", { timeZone: "Europe/Paris", timeZoneName: "shortOffset" })} (Europe/Paris)</p>}
-        <button type="button" disabled={busy} onClick={() => showPhoto(record)}><Image size={18} aria-hidden="true" />{record.type_operation === "preparation" ? "Voir la préparation / imprimer" : "Voir la preuve / imprimer"} — {record.numero_lot}</button>
+        {!guidedDemo && <button type="button" disabled={busy} onClick={() => showPhoto(record)}><Image size={18} aria-hidden="true" />{record.type_operation === "preparation" ? "Voir la préparation / imprimer" : "Voir la preuve / imprimer"} — {record.numero_lot}</button>}
       </li>)}</ul>
       {!busy && items.length === 0 && <p>Aucune fiche affichée. Lancez une recherche ; un résultat vide ne prouve pas une absence de réception.</p>}
       {photo && <div className="haccp-proof" role="dialog" aria-label={photo.record.type_operation === "preparation" ? "Fiche de préparation" : "Photo originale de l’étiquette"} aria-modal="true">

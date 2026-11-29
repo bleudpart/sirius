@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from "react";
+import { isDemoActive } from "@/demoMode";
 import { decryptVault, encryptVault, parseVault, validateVaultKeys } from "@/configurationVault";
 import {
   deviceKeysStorageKey, forgetPersonalKeys, hasSavedPersonalKeys, loadApiKeys, readLegacyKeys,
@@ -7,6 +8,7 @@ import {
 
 // Teste puis enregistre les clés sur l'appareil. Renvoie null si l'utilisateur annule.
 export async function persistPersonalKeys(keys, validateKeys) {
+  if (isDemoActive()) throw new Error("Quittez la démo et confirmez le nettoyage avant de vérifier ou d’enregistrer vos clés.");
   const storageKey = deviceKeysStorageKey();
   const next = validateVaultKeys(keys);
   const unverified = Object.values(next).some(Boolean) ? await validateKeys(next) : [];

@@ -48,3 +48,14 @@ test("télécharge la proposition PDF du deal, avec repli HTML imprimable et mes
   expect(host.querySelector('[data-testid="agora-error"]').textContent).toBe("Deal introuvable.");
   clickLink.mockRestore();
 });
+
+test("la démo montre directement la proposition et masque les mutations et appels payants", async () => {
+  await act(async () => root.render(<AgoraPipeline guidedDemo />));
+  expect(host.querySelectorAll(".ag-col")).toHaveLength(1);
+  expect(host.querySelector('[data-testid="agora-proposal-pdf-deal-1"]')).not.toBeNull();
+  for (const name of ["agora-view-coach", "agora-view-paiements", "agora-add-form", "agora-del-deal-1",
+    "agora-prev-deal-1", "agora-next-deal-1", "agora-export-csv"]) {
+    expect(host.querySelector(`[data-testid="${name}"]`)).toBeNull();
+  }
+  expect(global.fetch.mock.calls.some(([url]) => url.includes("/payments"))).toBe(false);
+});

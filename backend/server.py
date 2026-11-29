@@ -3358,6 +3358,9 @@ _extra_origins = (
 )
 
 from access_gate import AccessGateMiddleware, make_access_router  # noqa: E402
+from routes.demo import make_demo_router
+
+api_router.include_router(make_demo_router())
 from mail_relay import MailRelayMiddleware  # noqa: E402
 api_router.include_router(make_access_router(db))
 # À l'intérieur du verrou d'accès : un PC sans licence ne relaie pas sa messagerie.
