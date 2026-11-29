@@ -79,7 +79,7 @@ def test_scanner_sentinel_preserves_four_destinations_and_compresses_only_copy(t
             assert saved["empreinte_image_brute"] == original_hash
 
             async def finished():
-                await until(lambda: len(core.store.recent(frozenset({"user:one"}))) == 3 and all(
+                await until(lambda: len(core.store.recent(frozenset({"user:one"}))) == 4 and all(
                     job.state == "done" for job in core.store.recent(frozenset({"user:one"}))
                 ))
             client.portal.call(finished)
@@ -87,6 +87,15 @@ def test_scanner_sentinel_preserves_four_destinations_and_compresses_only_copy(t
             report = next(job.result for job in jobs if job.input.kind == "vision_label")
             assert report["requires_human_review"] and report["confidence_method"] == "model_self_report_not_calibrated"
             compressed = next(job.result for job in jobs if job.input.kind == "compress_receipt")
+            memory_job = next(job for job in jobs if job.input.kind == "memory_event")
+            assert memory_job.result["stored"] is True
+            from sentinel_memory import query_sentinel_context
+            async def read_memory():
+                return await query_sentinel_context(
+                    "lot LOT-42", "", scope="user:one", db_path=tmp_path / "sentinel_memory.sqlite3",
+                )
+            remembered = client.portal.call(read_memory)
+            assert remembered[0]["module"] == "haccp"
             preview = services.archives._bucket("user:one") / compressed["cache_name"]
             with Image.open(preview) as reduced:
                 assert max(reduced.size) <= 1280 and reduced.format == "JPEG"
@@ -264,6 +273,28 @@ def test_runtime_permissions_are_rechecked_for_queued_jobs(tmp_path, scope, role
     job = store.put(
         TaskContext(scope=scope, actor_id="one"),
         VisionInput(kind="vision_label", image_digest="a" * 64, mime_type="image/png"), "test",
+    )
+    with pytest.raises(TaskPermissionError):
+        asyncio.run(services.authorize(job))
+
+
+@pytest.mark.parametrize("module,role,permissions", [
+    ("finance", "employee", ["haccp"]),
+    ("haccp", "employee", []),
+])
+def test_memory_jobs_recheck_module_permission(module, role, permissions):
+    db = SimpleNamespace(
+        users=SimpleNamespace(find_one=AsyncMock(return_value={"user_id": "one"})),
+        enterprise_members=SimpleNamespace(find_one=AsyncMock(return_value={
+            "role": role, "permissions": permissions,
+        })),
+    )
+    services = RuntimeServices(db, AnalyticalOrchestrator(db))
+    from tri_cortex.schemas import Job, MemoryInput, TaskContext
+    job = Job(
+        id="event", context=TaskContext(scope="company:a", actor_id="one"),
+        input=MemoryInput(module=module, event_id="e1", payload_text="event"),
+        state="pending", attempts=0, created_at=NOW, updated_at=NOW, next_attempt_at=NOW,
     )
     with pytest.raises(TaskPermissionError):
         asyncio.run(services.authorize(job))

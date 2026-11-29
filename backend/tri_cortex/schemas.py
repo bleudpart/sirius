@@ -14,14 +14,14 @@ Brain1AgentId = Literal["hermes", "iris"]
 AgentId = Literal["vision", "sanitary_guard", "margin_audit", "archivist"]
 TaskKind = Literal[
     "vision_label", "vision_invoice", "sanitary_check", "price_audit",
-    "financial_analysis", "compress_receipt", "purge_caches",
+    "financial_analysis", "compress_receipt", "purge_caches", "memory_event",
 ]
 EventKind = Literal["task_queued", "task_started", "task_completed", "task_failed", "hud_result", "flow"]
 NodeStatus = Literal["stopped", "idle", "busy", "degraded", "failed"]
 TASK_AGENTS: dict[TaskKind, AgentId] = {
     "vision_label": "vision", "vision_invoice": "vision", "sanitary_check": "sanitary_guard",
     "price_audit": "margin_audit", "financial_analysis": "margin_audit",
-    "compress_receipt": "archivist", "purge_caches": "archivist",
+    "compress_receipt": "archivist", "purge_caches": "archivist", "memory_event": "archivist",
 }
 AGENT_IDS: tuple[AgentId, ...] = ("vision", "sanitary_guard", "margin_audit", "archivist")
 NODE_IDS: tuple[NodeId, ...] = ("brain_1", "brain_2", "brain_3", *AGENT_IDS)
@@ -94,12 +94,19 @@ class ArchiveInput(Contract):
     reception_id: int = Field(gt=0)
 
 
+class MemoryInput(Contract):
+    kind: Literal["memory_event"] = "memory_event"
+    module: Literal["finance", "ventes", "haccp", "architecture", "osint", "voix"]
+    event_id: str = Field(min_length=1, max_length=160)
+    payload_text: str = Field(min_length=1, max_length=20_000)
+
+
 class PurgeInput(Contract):
     kind: Literal["purge_caches"] = "purge_caches"
 
 
 TaskInput = Annotated[
-    VisionInput | SanitaryInput | PriceInput | FinancialInput | ArchiveInput | PurgeInput,
+    VisionInput | SanitaryInput | PriceInput | FinancialInput | ArchiveInput | MemoryInput | PurgeInput,
     Field(discriminator="kind"),
 ]
 

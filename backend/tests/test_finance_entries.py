@@ -64,7 +64,10 @@ def client(engine):
             yield session
 
     app = FastAPI()
-    app.include_router(make_company_finance_router(database, require_user), prefix="/api")
+    app.state.memory_event = AsyncMock()
+    app.include_router(make_company_finance_router(
+        database, require_user, on_memory_event=app.state.memory_event,
+    ), prefix="/api")
     app.dependency_overrides[get_db] = session_dependency
     with TestClient(app) as test_client:
         yield test_client
@@ -80,6 +83,38 @@ def test_revenue_ttc_is_computed_by_the_server_and_listed_as_manual(client):
     assert entry["values"]["vat_rate"] == "20.0000"
     assert "company_id" not in entry["values"]
     assert client.get(REVENUES, headers=USER).json() == {"kind": "revenues", "truncated": False, "entries": [entry]}
+
+
+def test_finance_entry_is_sent_to_memory_without_amounts(client):
+    response = post(client, "expenses", {
+        "date": "2026-03-05", "supplier": "Metro", "amount_ht": "123.45",
+        "category": "MATIERE_PREMIERE", "vat_rate": "20",
+    })
+    assert response.status_code == 201
+    callback = client.app.state.memory_event
+    callback.assert_awaited_once()
+    module, scope, actor, event_id, payload = callback.await_args.args
+    memory_event = json.loads(payload)
+    assert (module, scope, actor) == ("finance", "company:a", "u1")
+    assert event_id == memory_event["event_id"] == f"finance-entry:{response.json()['id']}"
+    assert memory_event["occurred_at"] == "2026-03-05"
+    assert "Metro" in memory_event["text"]
+    assert "123.45" not in payload
+
+
+def test_deleting_finance_entry_invalidates_its_memory_event(client):
+    entry = post(client, "expenses", {
+        "date": "2026-03-05", "supplier": "Metro", "amount_ht": "123.45",
+        "category": "MATIERE_PREMIERE", "vat_rate": "20",
+    }).json()
+    response = client.delete(
+        f"/api/finance/a/entries/expenses/{entry['id']}", headers=USER,
+    )
+    assert response.status_code == 204
+    callback = client.app.state.memory_event
+    assert callback.await_count == 2
+    deleted = json.loads(callback.await_args_list[1].args[4])
+    assert deleted["invalidates_event_id"] == f"finance-entry:{entry['id']}"
 
 
 def test_json_numbers_are_read_as_exact_decimals_never_floats(client):

@@ -69,6 +69,27 @@ restent dans le résultat Cortex, jamais dans la preuve HACCP archivée. Si une
 analyse reprise est utilisée plus tard, le Cerveau 2 recontrôle la DLC à la date
 d'utilisation.
 
+## Mémoire temporelle Sentinelle
+
+L'Archiviste enregistre les événements Finance après une écriture et HACCP après
+une réception. Ils sont conservés dans `sentinel_memory.sqlite3`, séparément de
+la file `tri_cortex.sqlite3`, dans le répertoire `data_dir()` habituel. Le texte
+enregistré exclut les montants financiers et les images ; les relations entre
+modules reposent sur des références explicites (par exemple lot ou fournisseur),
+avec la date de l'événement et celle de son enregistrement. Les identifiants
+d'événement rendent les reprises idempotentes. Une suppression Finance ajoute
+un événement de correction et invalide le fait précédent dans les recherches,
+sans effacer la trace historique.
+
+Le contexte conversationnel ajoute les événements pertinents après filtrage des
+entreprises et permissions : HACCP selon le droit HACCP, Finance pour les rôles
+admin/manager. La recherche et les liens sont locaux ;
+aucune clé utilisateur n'est stockée ou envoyée à un service d'IA. Les fonctions
+du service acceptent une clé BYOK pour un enrichisseur facultatif, mais le flux
+actuel reste local et n'en a pas besoin. En cas de file Sentinel indisponible,
+l'événement est écrit directement dans SQLite et la panne ne bloque pas la route
+métier.
+
 ## Les deux agents du Cerveau 1
 
 Le Cerveau 1 répartit chaque requête vers **un seul** agent, selon le point d'entrée :

@@ -136,14 +136,65 @@ async def _gather_memory_context(texte: str, uid: str, extra_memory: list) -> li
         except Exception:
             return []
 
-    local_facts, episodes = await asyncio.gather(_facts(), _episodes())
+    async def _sentinel():
+        import sqlite3
+        from pymongo.errors import PyMongoError
+        from sentinel_memory import SentinelMemoryError, query_sentinel_context
+
+        try:
+            results = await query_sentinel_context(texte, "", scope=f"user:{uid}", limit=5)
+            memberships = await db.enterprise_members.find(
+                {"user_id": uid}, {"_id": 0, "company_id": 1, "role": 1, "permissions": 1},
+            ).to_list(50)
+            from enterprise import effective_permissions
+
+            for membership in memberships:
+                company_id = membership.get("company_id")
+                if not isinstance(company_id, str) or not company_id:
+                    continue
+                modules = set()
+                if "haccp" in effective_permissions(membership):
+                    modules.add("haccp")
+                if membership.get("role") in {"admin", "manager"}:
+                    modules.add("finance")
+                if modules:
+                    results.extend(await query_sentinel_context(
+                        texte, "", scope=f"company:{company_id}", limit=5,
+                        allowed_modules=tuple(sorted(modules)),
+                    ))
+            results.sort(key=lambda item: (item.get("score", 0), item.get("valid_at", "")), reverse=True)
+            memories = []
+            seen = set()
+            for event in results:
+                if event["event_id"] in seen:
+                    continue
+                seen.add(event["event_id"])
+                links = [
+                    f"{link['module']} ({link['valid_at'][:10]})"
+                    for link in event.get("links", [])
+                ]
+                text = event["text"]
+                if links:
+                    text += " Liens temporels : " + ", ".join(links) + "."
+                memories.append({
+                    "t": text, "c": f"mémoire temporelle {event['module']}",
+                    "d": event["valid_at"][:10],
+                })
+                if len(memories) == 5:
+                    break
+            return memories
+        except (sqlite3.Error, PyMongoError, OSError, SentinelMemoryError) as error:
+            logger.warning("[SENTINEL MEMOIRE] Contexte indisponible (%s)", type(error).__name__)
+            return []
+
+    local_facts, episodes, temporal = await asyncio.gather(_facts(), _episodes(), _sentinel())
     return (extra_memory or []) + [
         {"t": f["text"], "c": f.get("category") or "", "d": (f.get("created_at") or "")[:10]}
         for f in local_facts
     ] + [
         {"t": e["summary"], "c": "épisode", "d": (e.get("created_at") or "")[:10]}
         for e in episodes
-    ]
+    ] + temporal
 
 
 # Toute parole où l'utilisateur parle de lui, de ses proches, de son travail ou de sa vie
@@ -2520,6 +2571,7 @@ api_router.include_router(make_finance_router(finance_workspace, require_user))
 from routers.finance import make_company_finance_router
 api_router.include_router(make_company_finance_router(
     db, require_user, cerveau_analytique.on_finance_change, business_activity=tri_cortex.brain2.activity,
+    on_memory_event=tri_cortex_services.memory_event,
 ))
 from routers.finance_analytics import make_finance_analytics_router
 api_router.include_router(make_finance_analytics_router(db, require_user, business_activity=tri_cortex.brain2.activity))

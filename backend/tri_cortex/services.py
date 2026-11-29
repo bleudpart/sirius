@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from brain_analytical.orchestrator import AnalyticalOrchestrator, Signal
 from brain_analytical.schemas import TypeDeclencheur
 from haccp_database import get_engine
+from models.haccp import EtiquetteHaccp
 from models.haccp_reception import AllergenObservation, ReceptionSource, StockLot
 from runtime_paths import data_dir, data_file
 from schemas.haccp import EtiquetteVisionOutput
@@ -25,7 +26,7 @@ from services.haccp_reception import charger_source, lire_image_verifiee
 from services.haccp_vision import VisionAnalysisError, VisionServiceError
 from tri_cortex.runtime import TriCortexOrchestrator
 from tri_cortex.schemas import (
-    ArchiveInput, FinancialInput, Job, JsonObject, PriceInput, PurgeInput, QueueUnavailable,
+    ArchiveInput, FinancialInput, Job, JsonObject, MemoryInput, PriceInput, PurgeInput, QueueUnavailable,
     SanitaryAlert, SanitaryInput, SanitaryResult, TaskContext, TaskFailed, TaskPending, TaskPermissionError,
     VisionInput, VisionResult,
 )
@@ -146,6 +147,13 @@ class ArchiveService:
     async def handle(self, job: Job) -> JsonObject:
         if isinstance(job.input, ArchiveInput):
             return await run_io(self.compress, job.context.scope, job.input.reception_id)
+        if isinstance(job.input, MemoryInput):
+            from sentinel_memory import record_sirius_event
+
+            result = await record_sirius_event(
+                job.input.module, job.input.payload_text, "", scope=job.context.scope,
+            )
+            return {"stored": True, "duplicate": result["duplicate"], "event_id": result["event_id"]}
         if isinstance(job.input, PurgeInput):
             return await run_io(self.purge_caches, job.context.scope, utc_now())
         raise ValueError("Operation d'archivage inconnue.")
@@ -182,7 +190,16 @@ class RuntimeServices:
             membership = await self.db.enterprise_members.find_one({"company_id": identity, "user_id": actor})
             if not membership:
                 raise TaskPermissionError("Acces a l'etablissement revoque ; reprise annulee.")
-            if scope_type == "finance":
+            if isinstance(job.input, MemoryInput):
+                if job.input.module == "finance" and membership.get("role") not in {"admin", "manager"}:
+                    raise TaskPermissionError("Droits financiers insuffisants pour la mémoire.")
+                if job.input.module == "haccp":
+                    from enterprise import effective_permissions
+                    if "haccp" not in effective_permissions(membership):
+                        raise TaskPermissionError("Droits HACCP insuffisants pour la mémoire.")
+                if job.input.module not in {"finance", "haccp"}:
+                    raise TaskPermissionError("Module mémoire interdit dans ce périmètre entreprise.")
+            elif scope_type == "finance":
                 if membership.get("role") not in {"admin", "manager"}:
                     raise TaskPermissionError("Droits financiers insuffisants ; reprise annulee.")
             else:
@@ -258,12 +275,68 @@ class RuntimeServices:
         except (TaskPending, TaskFailed) as error:
             logger.warning("[SENTINEL FINANCE] Analyse %s non confirmee (%s)", job.id, type(error).__name__)
 
-    async def received(self, scope: str, reception_id: int) -> None:
+    async def received(self, scope: str, reception_id: int, actor_id: str | None = None) -> None:
+        await self.record_haccp_memory_event(scope, reception_id, actor_id)
         if self.runtime is None:
             raise QueueUnavailable("Sentinel non initialise.")
         context = TaskContext(scope=scope)
         await self.runtime.brain3.submit(context, SanitaryInput(), f"receipt:{reception_id}")
         await self.runtime.brain3.submit(context, ArchiveInput(reception_id=reception_id), f"receipt:{reception_id}")
+
+    @staticmethod
+    def _haccp_memory_payload(engine: Engine, scope: str, reception_id: int) -> str:
+        import json
+
+        with Session(engine) as session:
+            row = session.scalar(select(EtiquetteHaccp).where(
+                EtiquetteHaccp.id == reception_id, EtiquetteHaccp.scope_key == scope,
+            ))
+            if row is None:
+                raise LookupError("Reception HACCP introuvable pour la mémoire temporelle.")
+            occurred_at = row.created_at.isoformat()
+            text = f"Réception HACCP : produit {row.nom_produit}; lot {row.numero_lot}"
+            entities = [
+                {"kind": "produit", "name": row.nom_produit},
+                {"kind": "lot", "name": row.numero_lot},
+            ]
+            if row.fournisseur_ou_marque:
+                text += f"; fournisseur {row.fournisseur_ou_marque}"
+                entities.append({"kind": "fournisseur", "name": row.fournisseur_ou_marque})
+            if row.restaurant_name:
+                text += f"; restaurant {row.restaurant_name}"
+                entities.append({"kind": "restaurant", "name": row.restaurant_name})
+            if row.dlc_ou_ddm:
+                text += f"; date limite {row.dlc_ou_ddm.isoformat()}"
+            return json.dumps({
+                "event_id": f"haccp-reception:{reception_id}",
+                "occurred_at": occurred_at,
+                "source": f"haccp-reception:{reception_id}",
+                "text": text,
+                "entities": entities,
+            }, ensure_ascii=False)
+
+    async def memory_event(self, module: str, scope: str, actor_id: str | None,
+                           event_id: str, payload_text: str) -> None:
+        from sentinel_memory import record_sirius_event
+
+        try:
+            if self.runtime is None:
+                raise QueueUnavailable("Sentinel non initialise.")
+            context = TaskContext(scope=scope, actor_id=actor_id)
+            await self.runtime.brain3.submit(
+                context, MemoryInput(module=module, event_id=event_id, payload_text=payload_text),
+                f"memory:{module}:{event_id}",
+            )
+        except QueueUnavailable as error:
+            logger.warning("[SENTINEL MEMOIRE] File indisponible ; enregistrement local de secours (%s)",
+                           type(error).__name__)
+            await record_sirius_event(module, payload_text, "", scope=scope)
+
+    async def record_haccp_memory_event(
+        self, scope: str, reception_id: int, actor_id: str | None = None,
+    ) -> None:
+        payload = await run_io(lambda: self._haccp_memory_payload(self.engine_factory(), scope, reception_id))
+        await self.memory_event("haccp", scope, actor_id, f"haccp-reception:{reception_id}", payload)
 
     async def periodic(self) -> None:
         if self.runtime is None:

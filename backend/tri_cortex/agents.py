@@ -4,7 +4,8 @@ from collections.abc import Awaitable, Callable
 from tri_cortex.brains import Brain1FastStream, Brain2DeepReasoning
 from tri_cortex.runtime import Authorize, BaseSubAgent
 from tri_cortex.schemas import (
-    AgentId, ArchiveInput, FinancialInput, Job, JsonObject, PriceInput, PurgeInput, SanitaryInput, VisionInput, VisionResult,
+    AgentId, ArchiveInput, FinancialInput, Job, JsonObject, MemoryInput, PriceInput, PurgeInput, SanitaryInput,
+    VisionInput, VisionResult,
 )
 from tri_cortex.store import OfflineStore, run_io
 from tri_cortex.telemetry import Telemetry
@@ -66,7 +67,7 @@ class SubagentArchivist(BaseSubAgent):
         self.handler = handler
 
     async def process(self, job: Job) -> JsonObject:
-        if not isinstance(job.input, (ArchiveInput, PurgeInput)):
+        if not isinstance(job.input, (ArchiveInput, MemoryInput, PurgeInput)):
             raise ValueError("Tache incompatible avec Archivist.")
         return await self.handler(job)
 

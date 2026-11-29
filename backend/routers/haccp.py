@@ -269,7 +269,7 @@ def _csv_lines(records: list[EtiquetteResponse]) -> Iterator[str]:
 def make_haccp_router(
     resolve_scope: Callable[[Request], Awaitable[str]], *,
     vision_analyser: Callable[[bytes, str, str, str, str | None], Awaitable[EtiquetteVisionOutput]] | None = None,
-    on_received: Callable[[str, int], Awaitable[None]] | None = None,
+    on_received: Callable[[str, int, str | None], Awaitable[None]] | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/haccp", tags=["haccp-etiquettes"])
 
@@ -564,8 +564,8 @@ def make_haccp_router(
             response = await run_in_threadpool(_distribute_saved, db, scope, response)
             if on_received is not None and capture.type_operation == "reception":
                 try:
-                    await on_received(scope, response.id)
-                except (QueueUnavailable, OSError, SQLAlchemyError, sqlite3.Error) as error:
+                    await on_received(scope, response.id, getattr(request.state, "haccp_actor", None))
+                except (QueueUnavailable, OSError, SQLAlchemyError, sqlite3.Error, LookupError) as error:
                     logger.error("[HACCP] Reception enregistree ; controles Sentinel differes (%s)",
                                  type(error).__name__)
             return response

@@ -80,6 +80,8 @@ agenthub/agents/youtube/db
 *.db
 *.sqlite
 *.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
 backend/embeddings/
 backend/push_subs.json
 backend/push_watch.json

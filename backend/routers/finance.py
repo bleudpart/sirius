@@ -10,7 +10,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated, Protocol, TypeVar
 
@@ -81,6 +81,33 @@ class FinanceChange:
 
 class JsonRejected(ValueError):
     """Message en français, directement affichable."""
+
+
+def _finance_memory_payload(entry: FinanceEntry) -> str:
+    values = entry.values
+    fields = (
+        ("date", "date"), ("active_from", "début"), ("active_to", "fin"),
+        ("supplier", "fournisseur"), ("label", "libellé"),
+        ("business_reference", "référence"), ("category", "catégorie"),
+        ("allocation", "affectation"),
+    )
+    details = [f"{label} {values[key]}" for key, label in fields
+               if values.get(key) not in (None, "")]
+    entities = [{"kind": "finance_entry", "name": str(entry.id)}]
+    supplier = values.get("supplier")
+    if isinstance(supplier, str) and supplier.strip():
+        entities.append({"kind": "fournisseur", "name": supplier.strip()})
+    for key, kind in (("business_reference", "référence"), ("label", "libellé")):
+        value = values.get(key)
+        if isinstance(value, str) and value.strip():
+            entities.append({"kind": kind, "name": value.strip()})
+    return json.dumps({
+        "event_id": f"finance-entry:{entry.id}",
+        "occurred_at": str(values.get("date") or values.get("active_from") or ""),
+        "source": f"finance-entry:{entry.id}",
+        "text": f"Écriture Finance {entry.kind.value}: " + "; ".join(details),
+        "entities": entities,
+    }, ensure_ascii=False)
 
 
 def _reject_constant(name: str) -> object:
@@ -271,6 +298,7 @@ def make_company_finance_router(
     db: MembershipDatabase, require_user: AuthResolver,
     on_change: Callable[[FinanceChange], Awaitable[None]] | None = None,
     *, business_activity: Callable[[str, str], AbstractContextManager[None]] | None = None,
+    on_memory_event: Callable[[str, str, str | None, str, str], Awaitable[None]] | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/finance", tags=["finance-entreprise"])
 
@@ -522,6 +550,11 @@ def make_company_finance_router(
     ) -> FinanceEntry:
         result = guarded(lambda: create_entry(session, member.company_id, kind, payload, member.user_id))
         changed(background_tasks, company_id, "SAISIE_VALIDEE", kind.value, str(result.id), member.user_id)
+        if on_memory_event is not None:
+            background_tasks.add_task(
+                on_memory_event, "finance", f"company:{member.company_id}", member.user_id,
+                f"finance-entry:{result.id}", _finance_memory_payload(result),
+            )
         return result
 
     @router.delete("/{company_id}/entries/{kind}/{entry_id}", status_code=204, response_class=Response)
@@ -535,6 +568,20 @@ def make_company_finance_router(
     ) -> Response:
         guarded(lambda: delete_entry(session, member.company_id, kind, entry_id, member.user_id))
         changed(background_tasks, company_id, "SAISIE_SUPPRIMEE", kind.value, str(entry_id), member.user_id)
+        if on_memory_event is not None:
+            deleted_at = datetime.now(timezone.utc).isoformat()
+            payload_text = json.dumps({
+                "event_id": f"finance-entry-deleted:{kind.value}:{entry_id}",
+                "occurred_at": deleted_at,
+                "source": f"finance-entry:{entry_id}",
+                "invalidates_event_id": f"finance-entry:{entry_id}",
+                "text": f"Écriture Finance {kind.value} identifiant {entry_id} supprimée.",
+                "entities": [{"kind": "finance_entry", "name": str(entry_id)}],
+            }, ensure_ascii=False)
+            background_tasks.add_task(
+                on_memory_event, "finance", f"company:{member.company_id}", member.user_id,
+                f"finance-entry-deleted:{kind.value}:{entry_id}", payload_text,
+            )
         return Response(status_code=204)
 
     @router.get("/{company_id}/audit", response_model=FinanceAuditLog)
