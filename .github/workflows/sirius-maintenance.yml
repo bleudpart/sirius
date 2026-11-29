@@ -83,6 +83,7 @@ jobs:
         manifest:
           - backend/requirements.txt
           - backend/requirements-local.txt
+          - backend/requirements-docling.txt
           - backend/requirements-build.txt
           - backend/requirements-voice-identity.txt
     steps:
