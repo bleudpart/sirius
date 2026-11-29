@@ -1651,6 +1651,10 @@ pip install -r requirements-local.txt
 ```
 > ⚠️ Utilise `requirements-local.txt` — pas `requirements.txt` (liste serveur avec paquets internes introuvables).
 
+Les deux profils fixent `lxml` à la version 6.1.3 déjà validée, avec des roues
+Python 3.12 pour Linux et Windows. Cela évite qu’une nouvelle dépendance transitive
+de Word/Docling impose soudain une compilation native et bloque l’audit ou le déploiement.
+
 Crée `backend/.env` (copie `backend/.env.example`) :
 ```
 MONGO_URL="mongodb://localhost:27017"
