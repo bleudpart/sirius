@@ -237,6 +237,17 @@ export default function HaccpWorkspace({ standalone = false, captureRequest = 0,
     } catch (failure) { if (mounted.current) setError(failure.message); }
     finally { if (mounted.current) setBusy(false); }
   }
+  async function exportPdf() {
+    setError(""); setBusy(true);
+    try {
+      const blob = await haccpFetch(`${ROOT}/export-pdf?${params(true)}`, {},
+        async (response) => (await checked(response)).blob());
+      // Sans moteur PDF sur le serveur, l’export arrive en HTML imprimable.
+      const extension = blob.type.startsWith("text/html") ? "html" : "pdf";
+      downloadHaccpBlob(blob, `registre-haccp-${new Date().toISOString().replace(/[:.]/g, "-")}.${extension}`);
+    } catch (failure) { if (mounted.current) setError(failure.message); }
+    finally { if (mounted.current) setBusy(false); }
+  }
   async function showPhoto(record) {
     setError(""); setBusy(true); clearPhoto(); setPhoto(null);
     try {
@@ -486,6 +497,7 @@ export default function HaccpWorkspace({ standalone = false, captureRequest = 0,
         <label className="haccp-check haccp-search"><input type="checkbox" checked={filters.non_conforme_seul} onChange={(e) => setFilters({ ...filters, non_conforme_seul: e.target.checked })} /> Anomalies uniquement</label>
         <button className="haccp-primary" type="submit" disabled={busy}><Search size={18} aria-hidden="true" />Rechercher</button>
         <button type="button" disabled={busy} onClick={exportCsv}><Download size={18} aria-hidden="true" />Exporter le registre CSV de la période</button>
+        <button type="button" disabled={busy} onClick={exportPdf}><Download size={18} aria-hidden="true" />Exporter le registre PDF de la période</button>
       </form>
       <p>Dates d’archivage en UTC, fin de journée incluse. L’export couvre toute la période, indépendamment du terme, de la catégorie et du filtre d’anomalie.</p>
       {busy && <p role="status">Chargement…</p>}

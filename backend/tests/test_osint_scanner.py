@@ -245,7 +245,7 @@ def test_pdf_export_falls_back_to_printable_html_without_pdf_engines(monkeypatch
     import pdf_exporter
 
     monkeypatch.setattr(pdf_exporter, "_weasyprint", lambda html: None)
-    monkeypatch.setattr(pdf_exporter, "_reportlab", lambda context: None)
+    monkeypatch.setattr(pdf_exporter, "_reportlab", lambda *args: None)
     client = _app(_scan_with_statuses(None), _no_memory)
     report_id = client.post("/api/heracles/check", json={"input": "johndoe", "authorized": True}).json()["result"]["report_id"]
     reply = client.post("/api/heracles/pdf", json={"report_id": report_id})

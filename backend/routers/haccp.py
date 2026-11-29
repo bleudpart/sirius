@@ -45,6 +45,7 @@ from services.haccp_manufacturer import manufacturer_operation, read_manufacture
 from services.haccp_vision import (
     VisionAnalysisError,
     VisionConfigurationError,
+    VisionKeyRejected,
     VisionServiceError,
     analyser_etiquette_vision,
 )
@@ -264,6 +265,40 @@ def _csv_lines(records: list[EtiquetteResponse]) -> Iterator[str]:
         values["conforme_reception"] = "Oui" if record.conforme_reception else "Non"
         writer.writerow([_csv_cell(values[column]) for column in CSV_COLUMNS])
         yield buffer.getvalue()
+
+
+def register_pdf_context(records: list[EtiquetteResponse], date_debut: date | None, date_fin: date | None) -> dict:
+    """Contexte du gabarit haccp_register.html : une ligne par etiquette, dans l'ordre du registre."""
+    def day(value) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, datetime):
+            value = value.astimezone(PARIS)
+        return value.strftime("%d/%m/%Y %H:%M" if isinstance(value, datetime) else "%d/%m/%Y")
+
+    period = " → ".join(day(value) for value in (date_debut, date_fin) if value) or "Toutes les dates"
+    rows = [[
+        day(record.created_at), record.nom_produit, record.numero_lot or "",
+        record.fournisseur or record.fournisseur_ou_marque or "",
+        f"{record.type_date} {day(record.dlc_ou_ddm)}".strip() if record.dlc_ou_ddm else "",
+        "Oui" if record.conforme_reception else "Non", record.operateur,
+    ] for record in records]
+    today = datetime.now(PARIS).strftime("%d/%m/%Y %H:%M")
+    return {
+        "title": "Registre de traçabilité HACCP",
+        "subtitle": f"Période : {period}",
+        "generated_at": today,
+        "meta": [("Période", period), ("Enregistrements", str(len(rows))),
+                 ("Non conformes", str(sum(1 for record in records if not record.conforme_reception)))],
+        "sections": [{
+            "heading": "Produits enregistrés",
+            "columns": ["Date", "Produit", "Lot", "Fournisseur", "DLC / DDM", "Conforme", "Opérateur"],
+            "rows": rows,
+            "empty": "Aucun enregistrement sur cette période.",
+        }],
+        "responsible": "",
+        "footer": "Document généré par ΣIRIUS · HACCP. Les photos d'origine restent consultables dans le registre.",
+    }
 
 
 def make_haccp_router(
@@ -570,7 +605,7 @@ def make_haccp_router(
                                  type(error).__name__)
             return response
         except VisionConfigurationError as error:
-            raise HTTPException(500, str(error)) from error
+            raise HTTPException(400 if isinstance(error, VisionKeyRejected) else 500, str(error)) from error
         except VisionServiceError as error:
             raise HTTPException(500, str(error)) from error
         except VisionAnalysisError as error:
@@ -665,6 +700,43 @@ def make_haccp_router(
             headers={"Content-Disposition": 'attachment; filename="registre-haccp.csv"',
                      "Cache-Control": "private, no-store"},
         )
+
+    @router.get("/registre/export-pdf")
+    async def export_pdf(
+        request: Request,
+        date_debut: date | None = None,
+        date_fin: date | None = None,
+        scope: str = Depends(resolve_scope),
+        db: Session = Depends(get_db),
+    ) -> Response:
+        statement = _query(scope, date_debut, date_fin)
+        if cloud_link.relay_allowed():
+            response = await cloud_link.relay_haccp_registry(
+                "GET", "/registre/export-pdf", params=dict(request.query_params),
+            )
+            media_type = response.headers.get("content-type", "application/pdf")
+            extension = "html" if media_type.startswith("text/html") else "pdf"
+            return Response(response.content, media_type=media_type, headers={
+                "Content-Disposition": f'attachment; filename="registre-haccp.{extension}"',
+                "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+            })
+        try:
+            records = await run_in_threadpool(lambda: [
+                _response(row, str(request.url_for("haccp_search")).removesuffix("/recherche"), db=db)
+                for row in db.scalars(statement)
+            ])
+        except (SQLAlchemyError, ReceptionIntegrityError, ValidationError) as error:
+            logger.exception("[HACCP] Export PDF impossible")
+            raise HTTPException(500, "L'export du registre a echoue.") from error
+        import pdf_exporter
+
+        document = await asyncio.to_thread(
+            pdf_exporter.export_document, "haccp_register.html", register_pdf_context(records, date_debut, date_fin))
+        return Response(document.content, media_type=document.media_type, headers={
+            "Content-Disposition": f'attachment; filename="registre-haccp.{document.extension}"',
+            "X-Sirius-Export-Engine": document.engine,
+            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        })
 
     @router.get("/registre/{id}/etiquette", response_class=HTMLResponse)
     async def etiquette(

@@ -22,7 +22,7 @@ from runtime_paths import data_dir
 from schemas.haccp_documents import DeliveryDocument, DeliveryDocumentResponse
 from services.haccp_images import IMAGE_FORMATS, MAX_IMAGE_BYTES
 from services.haccp_vision import (
-    VisionAnalysisError, VisionConfigurationError, VisionServiceError, demander_document_vision,
+    VisionAnalysisError, VisionConfigurationError, VisionKeyRejected, VisionServiceError, demander_document_vision,
 )
 
 logger = logging.getLogger(__name__)
@@ -192,7 +192,7 @@ def make_haccp_documents_router(resolve_scope: Callable[[Request], Awaitable[str
         except VisionAnalysisError as error:
             raise HTTPException(422 if not isinstance(error, VisionServiceError) else 503, str(error)) from error
         except VisionConfigurationError as error:
-            raise HTTPException(500, str(error)) from error
+            raise HTTPException(400 if isinstance(error, VisionKeyRejected) else 500, str(error)) from error
         except (OSError, SQLAlchemyError) as error:
             logger.exception("[HACCP-DOCUMENT] Archivage impossible")
             raise HTTPException(500, "Archivage non confirme. Reessayez la meme photo sans doublon.") from error

@@ -127,6 +127,23 @@ def test_personal_openai_key_wins_over_server_key(monkeypatch):
     assert keys == ["sk-personal-test-key-000000"]
 
 
+def test_refused_personal_key_is_explicit_but_refused_server_key_is_not(monkeypatch):
+    from openai import AuthenticationError
+    from provider_access import bind_keys
+
+    refused = AuthenticationError("Incorrect API key", body=None,
+                                  response=httpx.Response(401, request=httpx.Request("POST", "https://example.test")))
+    mock_openai(monkeypatch, None, error=refused)
+    with pytest.raises(vision.VisionServiceError):
+        asyncio.run(vision.analyser_etiquette_vision(b"image", "image/png"))
+    bind_keys({"openai": "sk-personal-test-key-000000"})
+    try:
+        with pytest.raises(vision.VisionKeyRejected, match="Réglages › Clés API"):
+            asyncio.run(vision.analyser_etiquette_vision(b"image", "image/png"))
+    finally:
+        bind_keys({})
+
+
 @pytest.mark.parametrize("content,finish", [
     ("pas du JSON", "stop"), ("{}", "stop"), ("[]", "stop"),
     (None, "stop"), (extracted().model_dump_json(), "length"),
@@ -349,6 +366,34 @@ def test_csv_utf8_all_columns_quoting_and_formula_protection(api, monkeypatch):
     assert list(reader) == []
 
 
+def test_register_pdf_is_authenticated_scoped_and_lists_the_period(api, monkeypatch):
+    import pdf_exporter
+
+    client, _ = api
+    scan(client, data={"operateur": "Chef"})
+    assert get(client, "export-pdf", user=None).status_code == 401
+    captured = []
+    monkeypatch.setattr(pdf_exporter, "_weasyprint", lambda html: None)
+    original = pdf_exporter._reportlab
+    monkeypatch.setattr(pdf_exporter, "_reportlab", lambda *args: captured.append(args) or original(*args))
+    response = get(client, "export-pdf")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.content.startswith(b"%PDF")
+    assert response.headers["content-disposition"] == 'attachment; filename="registre-haccp.pdf"'
+    context, signatures = captured[-1]
+    assert [row[2] for row in context["sections"][0]["rows"]] == ["LOT-42"]
+    assert "Visa et date de contrôle" in signatures
+    foreign = get(client, "export-pdf", user="two")
+    assert foreign.status_code == 200
+    assert captured[-1][0]["sections"][0]["rows"] == []
+    monkeypatch.setattr(pdf_exporter, "_reportlab", lambda *args: None)
+    printable = get(client, "export-pdf")
+    assert printable.headers["content-type"].startswith("text/html")
+    assert printable.headers["content-disposition"].endswith('registre-haccp.html"')
+    assert "LOT-42" in printable.text
+
+
 @pytest.mark.parametrize("content,mime,operator,status", [
     (b"", "image/png", "Cuisine", 400),
     (b"not an image", "image/png", "Cuisine", 400),
@@ -374,6 +419,7 @@ def test_oversized_upload(api, monkeypatch):
     (vision.VisionAnalysisError("Analyse invalide"), 422),
     (vision.VisionConfigurationError("Configuration absente"), 500),
     (vision.VisionServiceError("Fournisseur indisponible"), 500),
+    (vision.VisionKeyRejected(), 400),
 ])
 def test_vision_failure_removes_photo_and_does_not_insert(api, monkeypatch, error, status):
     client, root = api

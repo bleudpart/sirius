@@ -167,6 +167,7 @@ export default function AgoraPipeline({ onClose, onOpenThemis }) {
   const [objEdit, setObjEdit] = useState("");
   const [objEditing, setObjEditing] = useState(false);
   const [relancing, setRelancing] = useState("");
+  const [proposalBusy, setProposalBusy] = useState(null);
 
   const loadObjectif = useCallback(async () => {
     try {
@@ -306,6 +307,22 @@ export default function AgoraPipeline({ onClose, onOpenThemis }) {
       a.href = url; a.download = "recu-paiement.pdf"; a.click();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
     } catch (e) { setTxMsg("Reçu indisponible — backend injoignable."); }
+  };
+
+  const downloadProposal = async (deal) => {
+    setProposalBusy(deal.id); setErr("");
+    try {
+      const r = await fetch(`${API}/agora/deals/${encodeURIComponent(deal.id)}/pdf`);
+      if (!r.ok) { const d = await r.json().catch(() => ({})); setErr(d.detail || "Proposition PDF indisponible."); return; }
+      const blob = await r.blob();
+      // Sans moteur PDF sur le serveur, la proposition arrive en HTML imprimable.
+      const extension = (r.headers.get("content-type") || "").startsWith("text/html") ? "html" : "pdf";
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = `proposition-${deal.entreprise || deal.nom || "agora"}.${extension}`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    } catch (e) { setErr("Proposition PDF indisponible — backend injoignable."); }
+    finally { setProposalBusy(null); }
   };
 
   const addDeal = async () => {
@@ -507,6 +524,13 @@ export default function AgoraPipeline({ onClose, onOpenThemis }) {
                       {d.themis_doc_number && (
                         <div className="ag-card-themis" data-testid={`agora-themis-badge-${d.id}`}>
                           <FileText size={11} /> {d.themis_doc_kind === "facture" ? "Facture" : "Devis"} {d.themis_doc_number}
+                        </div>
+                      )}
+                      {st !== "PERDU" && (
+                        <div className="ag-card-tobiz">
+                          <button onClick={() => downloadProposal(d)} disabled={proposalBusy === d.id} data-testid={`agora-proposal-pdf-${d.id}`}>
+                            <FileText size={11} /> {proposalBusy === d.id ? "PDF…" : "PROPOSITION PDF"}
+                          </button>
                         </div>
                       )}
                       {st === "GAGNÉ" && !d.themis_doc_number && (

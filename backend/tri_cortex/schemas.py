@@ -308,8 +308,18 @@ class TaskPermissionError(CortexError):
 class AwaitingUserKey(CortexError):
     """Reprise sans cle BYOK en memoire : la cle du serveur n'est jamais utilisee a la place."""
 
+    def __init__(self, message: str | None = None):
+        super().__init__(message or "Analyse en attente de votre cle API : relancez-la depuis ΣIRIUS avec votre cle personnelle.")
+
+
+KEY_SETTINGS_HINT = "vérifiez-la dans Réglages › Clés API, puis relancez."
+
+
+class UserKeyRequired(CortexError):
+    """Relance d'une lecture photo refusee avant toute mise en file : aucune cle personnelle valide."""
+
     def __init__(self):
-        super().__init__("Analyse en attente de votre cle API : relancez-la depuis ΣIRIUS avec votre cle personnelle.")
+        super().__init__("Clé API personnelle absente ou invalide : " + KEY_SETTINGS_HINT)
 
 
 class TaskPending(CortexError):

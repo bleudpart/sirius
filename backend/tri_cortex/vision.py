@@ -5,11 +5,12 @@ from pydantic import JsonValue, ValidationError
 
 from services.haccp_images import validate_source_image
 from services.haccp_vision import (
-    SYSTEM_PROMPT, VisionAnalysisError, VisionConfigurationError, VisionServiceError,
+    SYSTEM_PROMPT, VisionAnalysisError, VisionConfigurationError, VisionKeyRejected, VisionServiceError,
     demander_document_vision, valider_lecture_vision,
 )
 from tri_cortex.schemas import (
-    InvoiceDocument, RetryableTaskError, TaskFailed, VisionResult, confidence_paths, vision_model_schema,
+    AwaitingUserKey, InvoiceDocument, RetryableTaskError, TaskFailed, VisionResult, confidence_paths,
+    vision_model_schema,
 )
 from tri_cortex.store import run_io
 
@@ -85,6 +86,8 @@ async def read_vision(image: bytes, mime_type: str, kind: str) -> VisionResult:
         return await run_io(_parse, parsed, kind)
     except VisionServiceError as error:
         raise RetryableTaskError("Fournisseur Vision indisponible ; reprise automatique bornee.") from error
+    except VisionKeyRejected as error:
+        raise AwaitingUserKey(str(error)) from error
     except (VisionAnalysisError, VisionConfigurationError, ValidationError) as error:
         logger.error("[SENTINEL VISION] Lecture refusee (%s)", type(error).__name__)
         raise TaskFailed("Lecture Vision incomplete, invalide ou non configuree ; verification requise.") from error

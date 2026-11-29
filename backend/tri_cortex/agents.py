@@ -31,7 +31,12 @@ class SubagentVision(BaseSubAgent):
             raise AwaitingUserKey()
         # Chaque tache tourne dans sa propre copie de contexte : la cle reste limitee a ce job.
         bind_keys(keys)
-        extracted = await self.reader(content, job.input.mime_type, job.input.kind)
+        try:
+            extracted = await self.reader(content, job.input.mime_type, job.input.kind)
+        except AwaitingUserKey:
+            # Cle refusee par le fournisseur : elle quitte la memoire, l'utilisateur doit la corriger.
+            self.keys.forget(job.context.scope, job.input.image_digest)
+            raise
         validated = await self.brain2.validate_vision(job.context, extracted, job.id)
         return await self.brain1.publish(job.context, job.id, validated.model_dump(mode="json"))
 

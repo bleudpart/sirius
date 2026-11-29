@@ -131,8 +131,16 @@ les liens « incertain » à vérifier soi-même.
 2. reportlab, déjà embarqué : PDF sobre construit depuis le même contexte.
 3. Page HTML imprimable (`text/html`), téléchargée en `.html`.
 
-Aucun de ces replis ne produit d'erreur 500. Les gabarits Ventes et HACCP sont
-prêts mais pas encore branchés à une route.
+Aucun de ces replis ne produit d'erreur 500. Routes branchées, toutes
+réservées au compte connecté :
+
+- `POST /api/heracles/pdf` : rapport d'enquête HERACLES ;
+- `GET /api/agora/deals/{id}/pdf` : proposition commerciale d'un deal AGORA
+  (`sales_quote.html`, totaux, validité 30 jours, zone d'accord), 404 pour le
+  deal d'un autre compte ;
+- `GET /api/haccp/registre/export-pdf?date_debut=&date_fin=` : registre de
+  traçabilité du périmètre HACCP (`haccp_register.html`, visa du responsable),
+  relayé vers le Cloud comme l'export CSV.
 
 ## Ingestion documentaire unifiée
 
@@ -194,6 +202,14 @@ Pour le tri-cortex, les clés sont gardées en mémoire au plus 10 minutes
 photo reprise sans clé en mémoire (redémarrage, expiration) n'utilise jamais
 la clé du serveur : elle passe à l'état `awaiting_user_key` sans appel au
 fournisseur. ZEUS CORTEX propose alors « Relancer avec ma clé ».
+
+Une relance manuelle d'une lecture photo exige toujours une clé personnelle,
+même si la première lecture avait utilisé la clé du serveur. Le client envoie
+la clé dans les en-têtes `X-Sirius-OpenAI-Key` / `X-Sirius-Gemini-Key`. Le
+relais Cloud les retransmet en mémoire. Sans clé, la route répond 400 avec un
+message qui renvoie vers Réglages › Clés API, et la tâche reste dans son état.
+Si le fournisseur refuse la clé personnelle (401/403), la tâche repasse en
+`awaiting_user_key` et la clé est retirée de la mémoire.
 
 ## Les deux agents du Cerveau 1
 

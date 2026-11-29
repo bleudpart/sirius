@@ -224,6 +224,36 @@ class ConsultEmailIn(BaseModel):
 AGORA_STAGES = ["PROSPECTION", "QUALIFICATION", "PROPOSITION", "NÉGOCIATION", "CLOSING", "GAGNÉ", "PERDU"]
 
 
+def _euros(value) -> str:
+    try:
+        amount = float(value or 0)
+    except (TypeError, ValueError):
+        amount = 0.0
+    return f"{amount:,.2f}".replace(",", " ").replace(".", ",") + " €"
+
+
+def agora_quote_context(deal: dict) -> dict:
+    """Contexte du gabarit sales_quote.html pour un deal AGORA (proposition commerciale)."""
+    today = datetime.now(timezone.utc).strftime("%d/%m/%Y")
+    client = deal.get("entreprise") or deal.get("nom") or "Client"
+    meta = [("Client", client), ("Contact", deal.get("nom") or ""), ("E-mail", deal.get("email") or ""),
+            ("Étape", deal.get("etape") or ""), ("Date", today)]
+    return {
+        "title": "Proposition commerciale",
+        "subtitle": f"Pour {client}",
+        "generated_at": today,
+        "meta": [(label, value) for label, value in meta if value],
+        "sections": [{
+            "heading": "Objet de la proposition",
+            "columns": ["Description", "Montant HT"],
+            "rows": [[deal.get("note") or f"Prestation pour {client}", _euros(deal.get("valeur"))]],
+        }],
+        "totals": [("Total HT", _euros(deal.get("valeur")))],
+        "validity": "Proposition valable 30 jours à compter de sa date d'émission.",
+        "footer": "Document généré par ΣIRIUS · AGORA.",
+    }
+
+
 class DealIn(BaseModel):
     nom: str
     entreprise: str = ""
@@ -890,6 +920,22 @@ def make_modules_router(db):
         async for deal in db.agora_deals.find({"user_id": user["user_id"]}, {"_id": 0}):
             writer.writerow({field: deal.get(field, "") for field in fields})
         return Response(content=output.getvalue(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=pipeline-agora.csv"})
+
+    @r.get("/agora/deals/{deal_id}/pdf")
+    async def agora_deal_pdf(deal_id: str, request: Request):
+        user = await _agora_user(request)
+        deal = await db.agora_deals.find_one({"id": deal_id, "user_id": user["user_id"]}, {"_id": 0})
+        if not deal:
+            raise HTTPException(status_code=404, detail="Deal introuvable.")
+        import pdf_exporter
+
+        document = await asyncio.to_thread(
+            pdf_exporter.export_document, "sales_quote.html", agora_quote_context(deal))
+        name = "".join(c if c.isalnum() or c in "-_" else "_" for c in str(deal.get("entreprise") or deal.get("nom") or ""))[:40]
+        return Response(document.content, media_type=document.media_type, headers={
+            "Content-Disposition": f'attachment; filename="proposition-{name or "agora"}.{document.extension}"',
+            "X-Sirius-Export-Engine": document.engine, "Cache-Control": "no-store",
+        })
 
     @r.post("/agora/deals/{deal_id}/relance")
     async def relance_agora_deal(deal_id: str, data: RelanceIn, request: Request):

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { API_BASE_URL, websocketUrl } from "./lib/api";
 import { websocketProtocols } from "./lib/sessionToken";
+import { loadApiKeys } from "./apiKeyStorage";
 import { withTimeout } from "./companyFinance";
 import { recordFrame } from "./cortexHistory";
 import { ExchangeChart, OutcomeDonut, SquadRose } from "./ZeusBrainCharts";
@@ -36,6 +37,13 @@ const TASKS = {
   intent: "Compréhension d’une commande",
 };
 const JOB_STATES = { pending: "En attente", running: "En cours", retry: "Reprise planifiée", done: "Terminée", failed: "En échec", awaiting_user_key: "En attente de votre clé API" };
+// Une lecture photo relancée part avec la clé personnelle en en-tête (patch fetch d'AuthGate), jamais avec celle du serveur.
+const VISION_KINDS = new Set(["vision_label", "vision_invoice"]);
+const MISSING_KEY = "Clé API personnelle absente ou invalide : vérifiez-la dans Réglages › Clés API, puis relancez.";
+const hasVisionKey = () => {
+  const keys = loadApiKeys();
+  return Boolean(keys.openai || keys.gemini_tts);
+};
 const count = (value) => Number.isSafeInteger(value) && value >= 0;
 const finite = (value) => typeof value === "number" && Number.isFinite(value);
 const fraction = (value) => finite(value) && value >= 0 && value <= 1;
@@ -263,6 +271,10 @@ export default function ZeusTriCortex() {
 
   const action = async (job, retry = false) => {
     if (busy) return;
+    if (retry && VISION_KINDS.has(job.kind) && !hasVisionKey()) {
+      setJobsError(MISSING_KEY);
+      return;
+    }
     const controller = new AbortController();
     mutation.current = controller;
     const epoch = accessEpoch.current;

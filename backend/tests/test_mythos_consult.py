@@ -403,3 +403,28 @@ def test_consult_history_is_exported_with_the_account_data_and_covered_by_erasur
     assert [item["q"] for item in data["collections"]["consult_history"]] == ["question d'alice"]
     from account_deletion import PERSONAL_COLLECTIONS
     assert "consult_history" in PERSONAL_COLLECTIONS
+
+
+def test_agora_proposal_pdf_is_private_to_the_deal_owner(env, monkeypatch):
+    import pdf_exporter
+
+    alice, bob = login(env.db, "alice", role="user"), login(env.db, "bob", role="user")
+    created = env.client.post("/api/agora/deals", headers=alice, json={
+        "nom": "Jeanne Martin", "entreprise": "Bistrot Azur", "email": "jeanne@example.test",
+        "valeur": 1234.5, "etape": "PROPOSITION", "note": "Audit HACCP et formation équipe",
+    })
+    deal_id = created.json()["deal"]["id"]
+    assert env.client.get(f"/api/agora/deals/{deal_id}/pdf").status_code == 401
+    assert env.client.get(f"/api/agora/deals/{deal_id}/pdf", headers=bob).status_code == 404
+
+    monkeypatch.setattr(pdf_exporter, "_weasyprint", lambda html: None)
+    response = env.client.get(f"/api/agora/deals/{deal_id}/pdf", headers=alice)
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf" and response.content.startswith(b"%PDF")
+    assert response.headers["content-disposition"] == 'attachment; filename="proposition-Bistrot_Azur.pdf"'
+
+    monkeypatch.setattr(pdf_exporter, "_reportlab", lambda *args: None)
+    printable = env.client.get(f"/api/agora/deals/{deal_id}/pdf", headers=alice)
+    assert printable.headers["content-type"].startswith("text/html")
+    assert "Audit HACCP et formation équipe" in printable.text
+    assert "1 234,50 €" in printable.text and "Proposition valable 30 jours" in printable.text

@@ -5,10 +5,11 @@
 2. reportlab, deja embarque : PDF sobre construit depuis le meme contexte.
 3. HTML imprimable (text/html) : toujours possible, l'utilisateur l'imprime en PDF depuis son navigateur.
 
-Les gabarits de templates/pdf/ partagent un contexte commun ; HERACLES l'utilise, les devis Ventes et
-les registres HACCP pourront s'y brancher sans nouveau moteur :
+Les gabarits de templates/pdf/ partagent un contexte commun. Ils servent a /api/heracles/pdf,
+/api/agora/deals/{id}/pdf (proposition commerciale) et /api/haccp/registre/export-pdf :
     title, subtitle, generated_at, meta: [(libelle, valeur)], notice,
     sections: [{heading, columns, rows, empty}], footer
+    + totals: [(libelle, valeur)] et validity pour sales_quote.html, responsible pour haccp_register.html
 """
 import io
 import logging
@@ -81,7 +82,16 @@ def _reportlab_font() -> str:
     return "Helvetica"
 
 
-def _reportlab(context: dict) -> bytes | None:
+def _signatures(template: str, context: dict) -> list[str]:
+    """Memes zones de signature que les gabarits HTML (sales_quote.html, haccp_register.html)."""
+    if template == "sales_quote.html":
+        return ["Bon pour accord — client", "Émetteur"]
+    if template == "haccp_register.html":
+        return [f"Responsable : {context.get('responsible') or ''}", "Visa et date de contrôle"]
+    return []
+
+
+def _reportlab(context: dict, signatures: list[str] | None = None) -> bytes | None:
     try:
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import A4
@@ -127,6 +137,18 @@ def _reportlab(context: dict) -> bytes | None:
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ]))
         story.append(table)
+    totals = [[Paragraph(f"<b>{text(label)}</b>", base), Paragraph(text(value), base)]
+              for label, value in context.get("totals") or ()]
+    if totals:
+        story += [Spacer(1, 4 * mm), Table(totals, colWidths=[45 * mm, 40 * mm], hAlign="RIGHT")]
+    if context.get("validity"):
+        story += [Spacer(1, 2 * mm), Paragraph(text(context["validity"]), muted)]
+    if signatures:
+        boxes = Table([[Paragraph(text(label), base) for label in signatures]], rowHeights=[22 * mm])
+        boxes.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.4, colors.HexColor("#b9c7cf")),
+                                   ("INNERGRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#b9c7cf")),
+                                   ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+        story += [Spacer(1, 6 * mm), boxes]
     if context.get("footer"):
         story += [Spacer(1, 6 * mm), Paragraph(text(context["footer"]), muted)]
     buffer = io.BytesIO()
@@ -144,6 +166,6 @@ def export_document(template: str, context: dict) -> ExportedDocument:
     html = render_html(template, context)
     if pdf := _weasyprint(html):
         return ExportedDocument(pdf, "application/pdf", "pdf", "weasyprint")
-    if pdf := _reportlab(context):
+    if pdf := _reportlab(context, _signatures(template, context)):
         return ExportedDocument(pdf, "application/pdf", "pdf", "reportlab")
     return ExportedDocument(html.encode("utf-8"), "text/html; charset=utf-8", "html", "html")

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import ZeusTriCortex, { validateCortexFrame } from "./ZeusTriCortex";
 import { API_BASE_URL, websocketUrl } from "./lib/api";
 import { setSessionToken } from "./lib/sessionToken";
+import { lockApiKeys, saveApiKeys } from "./apiKeyStorage";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -277,13 +278,26 @@ test("efface un résultat privé et ignore sa réponse tardive lors d'une révoc
 });
 
 test("relance uniquement une tâche en échec et conserve la validation humaine", async () => {
-  rows = [makeJob("failed")];
+  saveApiKeys({ openai: "sk-personal-openai-0000000000" });
+  try {
+    rows = [makeJob("failed")];
+    await mount();
+    expect(host.textContent).toContain("Trois tentatives automatiques");
+    await click("Relancer cette analyse");
+    expect(global.fetch.mock.calls.some(([url, options]) => url.endsWith("/retry") && options.method === "POST")).toBe(true);
+    expect(host.textContent).toContain("En attente");
+    expect(host.textContent).not.toContain("Relancer cette analyse");
+  } finally {
+    lockApiKeys();
+  }
+});
+
+test("sans clé personnelle, la relance d'une lecture photo n'appelle pas le serveur", async () => {
+  rows = [makeJob("awaiting_user_key")];
   await mount();
-  expect(host.textContent).toContain("Trois tentatives automatiques");
-  await click("Relancer cette analyse");
-  expect(global.fetch.mock.calls.some(([url, options]) => url.endsWith("/retry") && options.method === "POST")).toBe(true);
-  expect(host.textContent).toContain("En attente");
-  expect(host.textContent).not.toContain("Relancer cette analyse");
+  await click("Relancer avec ma clé");
+  expect(global.fetch.mock.calls.some(([url]) => url.endsWith("/retry"))).toBe(false);
+  expect(host.textContent).toContain("vérifiez-la dans Réglages › Clés API");
 });
 
 test("un serveur silencieux ne conserve pas indéfiniment une ancienne mesure", async () => {

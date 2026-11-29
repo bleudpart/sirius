@@ -21,7 +21,7 @@ from services.haccp_images import MAX_IMAGE_BYTES, validate_source_image
 from tri_cortex.runtime import TriCortexOrchestrator
 from tri_cortex.schemas import (
     CortexFrame, Job, PriceAuditInput, PriceInput, QueueUnavailable,
-    TaskConflict, TaskContext,
+    TaskConflict, TaskContext, UserKeyRequired,
 )
 from tri_cortex.services import DocumentDatabase
 from tri_cortex.store import run_io
@@ -29,6 +29,14 @@ from tri_cortex.store import run_io
 logger = logging.getLogger(__name__)
 STORAGE_ERRORS = (sqlite3.Error, SQLAlchemyError, PyMongoError, OSError)
 Auth = Callable[[HTTPConnection, DocumentDatabase], Awaitable[Mapping[str, object]]]
+_VISION_KEY_HEADERS = {"openai": "X-Sirius-OpenAI-Key", "gemini": "X-Sirius-Gemini-Key"}
+
+
+def vision_key_headers() -> dict[str, str]:
+    """Cles Vision personnelles deja validees de la requete, relayees en memoire vers l'instance Cloud."""
+    from provider_access import vision_personal_keys
+
+    return {_VISION_KEY_HEADERS[service]: key for service, key in vision_personal_keys().items()}
 
 
 @contextmanager
@@ -39,6 +47,8 @@ def api_errors() -> Iterator[None]:
         raise HTTPException(404, str(error)) from error
     except TaskConflict as error:
         raise HTTPException(409, str(error)) from error
+    except UserKeyRequired as error:
+        raise HTTPException(400, str(error)) from error
     except QueueUnavailable as error:
         raise HTTPException(503, str(error)) from error
     except STORAGE_ERRORS as error:
@@ -122,7 +132,8 @@ def make_cortex_router(db: DocumentDatabase, require_user: Auth, runtime: TriCor
         with api_errors():
             actor, scopes, _ = await authorization(request)
             if cloud_link.relay_allowed():
-                return Job.model_validate(await cloud_link.relay_cortex("POST", f"/jobs/{job_id.hex}/retry"))
+                return Job.model_validate(await cloud_link.relay_cortex(
+                    "POST", f"/jobs/{job_id.hex}/retry", headers=vision_key_headers()))
             if not runtime.brain3.active:
                 raise QueueUnavailable("Sentinel est arrete ; reprise non acceptee.")
             job = await runtime.retry(job_id.hex, scopes, actor)
@@ -144,6 +155,7 @@ def make_cortex_router(db: DocumentDatabase, require_user: Auth, runtime: TriCor
                 return Job.model_validate(await cloud_link.relay_cortex(
                     "POST", "/vision", files={"file": ("document", content, mime_type)},
                     data={"kind": kind, "request_id": str(request_id or uuid.uuid4())},
+                    headers=vision_key_headers(),
                 ))
             scope = next((scope for scope in scopes if scope.startswith("finance:")), None) if kind == "invoice" else haccp_scope
             if scope is None:

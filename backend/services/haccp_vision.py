@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import get_args
 from zoneinfo import ZoneInfo
 
-from openai import APIError, AsyncOpenAI
+from openai import APIError, AsyncOpenAI, AuthenticationError, PermissionDeniedError
 from pydantic import ValidationError
 
 from schemas.haccp import Allergene, EtiquetteVisionOutput, OriginesProduit
@@ -31,6 +31,20 @@ class VisionAnalysisError(RuntimeError):
 
 class VisionServiceError(VisionAnalysisError):
     pass
+
+
+class VisionKeyRejected(VisionConfigurationError):
+    """Cle personnelle refusee par le fournisseur (401/403) : jamais de repli sur la cle du serveur."""
+
+    def __init__(self):
+        super().__init__("Votre clé API personnelle a été refusée par le fournisseur : "
+                         "vérifiez-la dans Réglages › Clés API, puis relancez.")
+
+
+def _gemini_key_rejected(error) -> bool:
+    code = getattr(error, "code", None)
+    text = str(error)
+    return code in (401, 403) or (code == 400 and ("API_KEY_INVALID" in text or "API key not valid" in text))
 
 
 SYSTEM_PROMPT = """Tu lis une etiquette alimentaire pour un registre de reception HACCP.
@@ -207,6 +221,9 @@ async def _gemini_document_vision(key: str, image_bytes: bytes, mime_type: str, 
                     raise
                 logger.warning("[HACCP] Gemini %s sature ; modele de secours", model)
     except errors.APIError as error:
+        if _gemini_key_rejected(error):
+            logger.error("[HACCP] Cle Gemini personnelle refusee (%s)", type(error).__name__)
+            raise VisionKeyRejected() from error
         logger.error("[HACCP] Echec du fournisseur Vision Gemini (%s)", type(error).__name__)
         raise VisionServiceError("Le service Vision est indisponible. Reessayez.") from error
     except ValueError as error:
@@ -255,6 +272,14 @@ async def demander_document_vision(
                     raise
                 logger.warning("[HACCP] Sortie native illisible ; une reprise en json_object")
                 retry = await client.chat.completions.create(model=VISION_MODEL, response_format=JSON_OBJECT, **params)
+    except (AuthenticationError, PermissionDeniedError) as error:
+        from provider_access import personal_key
+
+        if key == personal_key("openai"):
+            logger.error("[HACCP] Cle OpenAI personnelle refusee (%s)", type(error).__name__)
+            raise VisionKeyRejected() from error
+        logger.error("[HACCP] Cle Vision du serveur refusee (%s)", type(error).__name__)
+        raise VisionServiceError("Le service Vision est indisponible. Reessayez.") from error
     except APIError as error:
         logger.error("[HACCP] Echec du fournisseur Vision (%s)", type(error).__name__)
         raise VisionServiceError("Le service Vision est indisponible. Reessayez.") from error

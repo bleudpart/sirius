@@ -13,7 +13,8 @@ from tri_cortex.brains import Brain1FastStream, Brain2DeepReasoning
 from tri_cortex.credentials import EphemeralKeys
 from tri_cortex.schemas import (
     AGENT_IDS, BRAIN1_AGENT_IDS, TASK_AGENTS, AgentId, AwaitingUserKey, CortexError, Job, JsonObject,
-    QueueUnavailable, RetryableTaskError, TaskContext, TaskFailed, TaskInput, TaskPending, VisionInput, VisionResult,
+    QueueUnavailable, RetryableTaskError, TaskContext, TaskFailed, TaskInput, TaskPending, UserKeyRequired, VisionInput,
+    VisionResult,
 )
 from tri_cortex.store import OfflineStore, run_io, utc_now
 from tri_cortex.telemetry import EventBus, Telemetry
@@ -233,7 +234,7 @@ class Brain3SentinelMaster:
                 if current.result is None:
                     raise TaskFailed("Resultat termine absent ; controle d'integrite requis.")
                 return current.result
-            if current.state == "failed":
+            if current.state in ("failed", "awaiting_user_key"):
                 raise TaskFailed(current.error_message or "Analyse non aboutie.")
             if current.state == "retry" or time.monotonic() - started >= timeout:
                 raise TaskPending(job.id)
@@ -341,11 +342,19 @@ class TriCortexOrchestrator:
         return await self.brain3.submit(context, payload, request_key)
 
     async def retry(self, job_id: str, scopes: frozenset[str], actor_id: str) -> Job:
-        """Relance manuelle : l'utilisateur fournit de nouveau sa cle, gardee en memoire seulement."""
+        """Relance manuelle : l'utilisateur fournit de nouveau sa cle, gardee en memoire seulement.
+
+        Une lecture photo relancee sans cle personnelle valide est refusee avant toute remise en file :
+        la cle du serveur n'est jamais utilisee a sa place.
+        """
+        from provider_access import vision_personal_keys
+
+        current = await run_io(self.store.get, job_id, scopes)
+        keys = vision_personal_keys() if isinstance(current.input, VisionInput) else {}
+        if isinstance(current.input, VisionInput) and not keys and current.state in ("failed", "awaiting_user_key"):
+            raise UserKeyRequired()
         job = await run_io(self.store.retry, job_id, scopes, actor_id)
         if isinstance(job.input, VisionInput):
-            from provider_access import vision_personal_keys
-
-            self.vision_keys.put(job.context.scope, job.input.image_digest, vision_personal_keys())
+            self.vision_keys.put(job.context.scope, job.input.image_digest, keys)
         self.brain3.agents[TASK_AGENTS[job.input.kind]].offer(job.id)
         return job

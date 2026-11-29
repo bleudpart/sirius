@@ -449,3 +449,18 @@ test("CSV export sends date range only and creates a timestamped download", asyn
   expect(global.fetch.mock.calls[0][0]).not.toContain("terme");
   expect(clickLink).toHaveBeenCalled();
 });
+
+test("PDF export downloads the register for the period and keeps the printable HTML fallback", async () => {
+  await renderRegistry();
+  await change(field("Du"), "2026-10-01");
+  const names = [];
+  const clickLink = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function record() { names.push(this.download); });
+  global.fetch.mockResolvedValueOnce({ ok: true, blob: async () => new Blob(["%PDF"], { type: "application/pdf" }) });
+  await click("Exporter le registre PDF");
+  expect(global.fetch.mock.calls[0][0]).toContain("/registre/export-pdf?date_debut=2026-10-01");
+  global.fetch.mockResolvedValueOnce({ ok: true, blob: async () => new Blob(["<html>"], { type: "text/html" }) });
+  await click("Exporter le registre PDF");
+  expect(names[0]).toMatch(/^registre-haccp-.+\.pdf$/);
+  expect(names[1]).toMatch(/^registre-haccp-.+\.html$/);
+  clickLink.mockRestore();
+});
