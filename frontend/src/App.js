@@ -5301,7 +5301,7 @@ function App() {
       mark("heracles · osint");
       setHeraclesInput((herM[1] || "").replace(/[?!.]+$/, "").trim());
       setShowHeracles(true);
-      const hm = "Module HERACLES activé — investigation OSINT en cours sur données publiques.";
+      const hm = "HERACLES ouvert. Confirme que ta démarche est légitime, puis lance l'enquête sur ce pseudo.";
       setText(hm); speakOut(hm);
       return;
     }

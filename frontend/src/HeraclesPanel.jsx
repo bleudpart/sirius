@@ -1,5 +1,5 @@
 // © 2026 Daniel Partel – ΣIRIUS Assistant. Tous droits réservés. Toute reproduction, modification, distribution ou utilisation non autorisée est strictement interdite. Logiciel protégé par le droit d'auteur (Code de la propriété intellectuelle – France).
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { X, Fingerprint, Search, Loader2, ExternalLink, ShieldAlert, AtSign, Phone, User, Globe, FileDown, Boxes } from "lucide-react";
 import "./Heracles.css";
 import MythosBackdrop from "@/MythosBackdrop";
@@ -37,19 +37,20 @@ export default function HeraclesPanel({ onClose, onSpeak, initialInput }) {
   const [busy, setBusy] = useState(false);
   const [out, setOut] = useState(null);
   const [error, setError] = useState("");
+  const [authorized, setAuthorized] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [show3D, setShow3D] = useState(false);
-  const ranRef = useRef(false);
 
   const investigate = useCallback(async (val) => {
     const v = (val || "").trim();
     if (!v) { setError("Identifiant vide — pseudo, email, numéro ou nom."); return; }
+    if (!authorized) { setError("Confirme que ta démarche est légitime avant de lancer l'enquête."); return; }
     setBusy(true); setError(""); setOut(null);
     try {
       const r = await fetch(`${API}/heracles/check`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ input: v }),
+        body: JSON.stringify({ input: v, authorized: true }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setError(d.detail || "Investigation impossible."); setBusy(false); return; }
@@ -57,11 +58,7 @@ export default function HeraclesPanel({ onClose, onSpeak, initialInput }) {
       onSpeak && onSpeak(d.responseText + " " + (d.result && d.result.summary ? d.result.summary : ""));
     } catch (_) { setError("Backend injoignable."); }
     setBusy(false);
-  }, [onSpeak]);
-
-  useEffect(() => {
-    if (initialInput && !isDomainRequest && !ranRef.current) { ranRef.current = true; investigate(initialInput); }
-  }, [initialInput, isDomainRequest, investigate]);
+  }, [authorized, onSpeak]);
 
   const openDomainSources = (event) => {
     event.preventDefault();
@@ -187,10 +184,15 @@ export default function HeraclesPanel({ onClose, onSpeak, initialInput }) {
               placeholder="@pseudo · email@domaine.com · +33 6 12 34 56 78 · Prénom Nom"
               data-testid="heracles-input"
             />
-            <button className="her-go" onClick={() => investigate(input)} disabled={busy} data-testid="heracles-check-btn">
+            <button className="her-go" onClick={() => investigate(input)} disabled={busy || !authorized} data-testid="heracles-check-btn">
               {busy ? <Loader2 size={14} className="spin" /> : <Search size={14} />} ENQUÊTER
             </button>
           </div>
+          <label className="her-domain-consent">
+            <input type="checkbox" checked={authorized}
+              onChange={(event) => setAuthorized(event.target.checked)} data-testid="heracles-authorized" />
+            Ma démarche est légitime (vérification de mon identité numérique, d’un partenaire ou d’un fournisseur). Les plateformes vérifiées recevront ce pseudo.
+          </label>
 
           {error && <div className="her-error" data-testid="heracles-error">{error}</div>}
 

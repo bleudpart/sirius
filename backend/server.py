@@ -2694,7 +2694,7 @@ api_router.include_router(make_push_router())
 from routes.supervision import make_supervision_router  # noqa: E402
 from routes.proactive_routes import make_proactive_router  # noqa: E402
 from routes.memory_routes import make_memory_router  # noqa: E402
-from routes.atlas_heracles import make_stub_router  # noqa: E402
+from routes.atlas_heracles import make_heracles_router, make_stub_router  # noqa: E402
 from routes.spotify_routes import make_spotify_router  # noqa: E402
 from routes.infos import make_infos_router  # noqa: E402
 from routes.pantheon_oracle import make_pantheon_oracle_router  # noqa: E402
@@ -2708,6 +2708,7 @@ api_router.include_router(
 api_router.include_router(make_proactive_router(db, require_user, make_strategic_source(db, cerveau_analytique)))
 api_router.include_router(make_memory_router(db, require_user, resolve_user_id))
 api_router.include_router(make_stub_router())
+api_router.include_router(make_heracles_router(db, require_user, tri_cortex_services))
 api_router.include_router(make_spotify_router())
 api_router.include_router(make_infos_router())
 api_router.include_router(make_pantheon_oracle_router(db, _rate_ok, require_user))

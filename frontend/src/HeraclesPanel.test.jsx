@@ -61,3 +61,17 @@ test("does not open searches for an invalid target", async () => {
   expect(openWindow).not.toHaveBeenCalled();
   expect(host.querySelector('[data-testid="heracles-domain-error"]').textContent).toContain("domaine public valide");
 });
+
+test("a voice-requested username waits for the legitimate-purpose confirmation", async () => {
+  await act(async () => root.render(<HeraclesPanel initialInput="johndoe" />));
+  const scanCalls = () => global.fetch.mock.calls.filter(([url]) => String(url).endsWith("/heracles/check"));
+  expect(host.querySelector('[data-testid="heracles-input"]').value).toBe("johndoe");
+  expect(host.querySelector('[data-testid="heracles-check-btn"]').disabled).toBe(true);
+  expect(scanCalls()).toHaveLength(0);
+
+  await act(async () => host.querySelector('[data-testid="heracles-authorized"]').click());
+  await act(async () => host.querySelector('[data-testid="heracles-check-btn"]').click());
+
+  expect(scanCalls()).toHaveLength(1);
+  expect(JSON.parse(scanCalls()[0][1].body)).toEqual({ input: "johndoe", authorized: true });
+});

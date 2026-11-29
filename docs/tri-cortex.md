@@ -90,6 +90,28 @@ actuel reste local et n'en a pas besoin. En cas de file Sentinel indisponible,
 l'événement est écrit directement dans SQLite et la panne ne bloque pas la route
 métier.
 
+### HERACLES : recherche de pseudo public
+
+`backend/osint_scanner.py` vérifie un pseudo (2 à 30 caractères : lettres,
+chiffres, `.`, `_`, `-`) en 30 secondes au plus. `POST /api/heracles/check`
+exige une session et la confirmation `authorized: true` d'une démarche
+légitime. Une seule enquête à la fois est autorisée par utilisateur, et au plus
+10 par tranche de 10 minutes.
+
+- Si `sherlock` ou `maigret` est installé dans le Python local, il tourne en
+  sous-processus sans shell, dans un dossier temporaire toujours supprimé. Au
+  bout de 20 s, son arbre de processus est arrêté. Il n'est jamais lancé dans
+  l'application packagée ; `SIRIUS_OSINT_EXTERNAL=0` le désactive.
+- Sinon, ou en cas d'échec, `httpx` interroge une liste fermée de plateformes
+  publiques, sans suivre de redirection et sans proxy d'environnement. Instagram,
+  X, TikTok, YouTube, Reddit et Medium bloquent ces vérifications : ils sont
+  proposés comme liens « incertain » à ouvrir soi-même.
+
+Le résumé daté (profils trouvés uniquement) est enregistré comme événement
+`osint` sous `user:<id>`, via la file Sentinelle ou SQLite en secours, pour que
+le Cerveau 2 puisse le croiser dans la conversation. Les recherches par email,
+téléphone ou nom ne sont pas encore disponibles.
+
 ## Ingestion documentaire unifiée
 
 `backend/document_ingestor.py` normalise les PDF, DOCX, XLSX, CSV, JSON, textes
