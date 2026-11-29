@@ -244,18 +244,35 @@ def require_env_key(service, *names, keys=None):
 
 
 VISION_PATHS = ("/api/haccp/etiquettes/scan", "/api/haccp/receptions/documents", "/api/cortex/tri/vision")
+# Relance manuelle d'une tache Sentinelle : l'utilisateur y redonne sa cle Vision.
+VISION_RETRY_PATH = re.compile(r"^/api/cortex/tri/jobs/[0-9a-fA-F-]{32,36}/retry$")
 OPENAI_KEY_HEADER = b"x-sirius-openai-key"
+GEMINI_KEY_HEADER = b"x-sirius-gemini-key"
+_VISION_HEADERS = {OPENAI_KEY_HEADER: "openai", GEMINI_KEY_HEADER: "gemini"}
+
+
+def is_vision_path(path):
+    path = (path or "").rstrip("/")
+    return path in VISION_PATHS or bool(VISION_RETRY_PATH.fullmatch(path))
 
 
 def _vision_header_key(scope):
-    """Cle OpenAI personnelle des routes Vision multipart, qui n'ont pas de corps JSON pour les cles."""
-    if scope.get("path", "").rstrip("/") not in VISION_PATHS:
+    """Cles OpenAI/Gemini personnelles des routes Vision multipart, qui n'ont pas de corps JSON pour les cles."""
+    if not is_vision_path(scope.get("path", "")):
         return {}
+    keys = {}
     for name, value in scope.get("headers") or ():
-        if name.lower() == OPENAI_KEY_HEADER:
+        service = _VISION_HEADERS.get(name.lower())
+        if service:
             key = value.decode("latin-1").strip()
-            return {"openai": key} if 20 <= len(key) <= 256 and key.isprintable() and " " not in key else {}
-    return {}
+            if 20 <= len(key) <= 256 and key.isprintable() and " " not in key:
+                keys[service] = key
+    return keys
+
+
+def vision_personal_keys(keys=None):
+    """Cles Vision BYOK de la requete en cours, a deposer en memoire pour une tache differee."""
+    return {service: key for service in ("openai", "gemini") if (key := personal_key(service, keys))}
 
 
 class ProviderAccessMiddleware:

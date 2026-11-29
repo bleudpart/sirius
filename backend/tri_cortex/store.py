@@ -242,6 +242,18 @@ class OfflineStore:
             if changed != 1:
                 raise TaskConflict("Echec non enregistre : reservation de tache perdue.")
 
+    def await_key(self, job_id: str, owner: str, message: str) -> None:
+        """Parque la tache sans la recompter en echec : seule une relance de l'utilisateur la rouvre."""
+        with self.connection(write=True) as connection:
+            changed = connection.execute(
+                """UPDATE cortex_jobs SET state='awaiting_user_key', updated_at=?, lease_owner=NULL,
+                   lease_until=NULL, error_code='AwaitingUserKey', error_message=?
+                   WHERE id=? AND lease_owner=? AND state='running'""",
+                (utc_now().timestamp(), message, job_id, owner),
+            ).rowcount
+            if changed != 1:
+                raise TaskConflict("Attente de cle non enregistree : reservation de tache perdue.")
+
     def release(self, job_id: str, owner: str) -> None:
         now = utc_now().timestamp()
         with self.connection(write=True) as connection:
@@ -266,8 +278,8 @@ class OfflineStore:
             row = connection.execute("SELECT * FROM cortex_jobs WHERE id=?", (job_id,)).fetchone()
             if row is None or row["scope"] not in scopes:
                 raise LookupError("Tache introuvable dans ce perimetre.")
-            if row["state"] != "failed":
-                raise TaskConflict("Seule une analyse en echec peut etre relancee manuellement.")
+            if row["state"] not in ("failed", "awaiting_user_key"):
+                raise TaskConflict("Seule une analyse en echec ou en attente de cle peut etre relancee manuellement.")
             previous = self._job(row)
             self._check_capacity(connection, TASK_AGENTS[previous.input.kind])
             now = utc_now().timestamp()

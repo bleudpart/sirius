@@ -5,12 +5,16 @@ import asyncio
 import logging
 import sqlite3
 import time
+import uuid
 from collections import deque
+from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
+from pymongo.errors import PyMongoError
 
 import osint_scanner
+import pdf_exporter
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +24,7 @@ DISCLAIMER = (
 )
 SCANS_PER_WINDOW = 10
 SCAN_WINDOW = 600.0
+REPORT_RETENTION = timedelta(days=30)
 _UNSUPPORTED = {
     "email": "La vérification d'un email",
     "phone": "La vérification d'un numéro de téléphone",
@@ -45,6 +50,43 @@ def make_stub_router():
 class HeraclesCheck(BaseModel):
     input: str = Field(min_length=1, max_length=200)
     authorized: bool = False
+
+
+class HeraclesPdf(BaseModel):
+    report_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+
+
+def _report_context(result: dict) -> dict:
+    """Le rapport ne reprend que le resultat enregistre cote serveur, jamais un contenu envoye par le client."""
+    found = [item for item in result.get("results", []) if item.get("status") == osint_scanner.FOUND]
+    uncertain = [item for item in result.get("results", []) if item.get("status") == osint_scanner.UNCERTAIN]
+    checked = result.get("checked_at") or ""
+    try:
+        checked = datetime.fromisoformat(checked).astimezone(timezone.utc).strftime("%d/%m/%Y %H:%M UTC")
+    except ValueError:
+        pass
+    return {
+        "title": "Rapport d'enquête HERACLES",
+        "subtitle": "Recherche de pseudo public — ΣIRIUS",
+        "generated_at": datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M UTC"),
+        "meta": [
+            ("Cible", result.get("username", "")),
+            ("Type", "Pseudo public"),
+            ("Date de l'enquête", checked),
+            ("Plateformes vérifiées", str(len(result.get("results", [])))),
+            ("Profils confirmés", str(len(found))),
+        ],
+        "notice": DISCLAIMER + " Un profil trouvé indique qu'un compte porte ce pseudo, pas qu'il appartient à la même personne.",
+        "sections": [
+            {"heading": "Profils confirmés", "columns": ["Plateforme", "Adresse"],
+             "rows": [[item.get("label", ""), item.get("url", "")] for item in found],
+             "empty": "Aucun profil confirmé."},
+            {"heading": "Liens à vérifier manuellement", "columns": ["Plateforme", "Adresse"],
+             "rows": [[item.get("label", ""), item.get("url", "")] for item in uncertain],
+             "empty": "Aucun lien en attente de vérification."},
+        ],
+        "footer": result.get("summary", ""),
+    }
 
 
 def make_heracles_router(db, require_user, services, scan=osint_scanner.scan_username):
@@ -102,7 +144,35 @@ def make_heracles_router(db, require_user, services, scan=osint_scanner.scan_use
         except (OSError, ValueError, sqlite3.Error) as error:
             logger.warning("[HERACLES] Mémoire temporelle non confirmée (%s)", type(error).__name__)
             result["memorized"] = False
+        result["report_id"] = await save_report(uid, result)
         found = sum(item["status"] == osint_scanner.FOUND for item in result["results"])
         return response(username, "username", result, f"Enquête terminée sur le pseudo {username} : {found} profil(s) trouvé(s).")
+
+    async def save_report(uid: str, result: dict) -> str | None:
+        now = datetime.now(timezone.utc)
+        report_id = uuid.uuid4().hex
+        stored = {key: value for key, value in result.items() if key != "memorized"}
+        try:
+            await db.heracles_reports.delete_many({"user_id": uid, "created_at": {"$lt": (now - REPORT_RETENTION).isoformat()}})
+            await db.heracles_reports.insert_one(
+                {"report_id": report_id, "user_id": uid, "created_at": now.isoformat(), "result": stored})
+        except (PyMongoError, sqlite3.Error, OSError) as error:
+            logger.warning("[HERACLES] Rapport non enregistré (%s)", type(error).__name__)
+            return None
+        return report_id
+
+    @router.post("/heracles/pdf")
+    async def heracles_pdf(body: HeraclesPdf, request: Request):
+        user = await require_user(request, db)
+        report = await db.heracles_reports.find_one({"report_id": body.report_id, "user_id": user["user_id"]})
+        if not report:
+            raise HTTPException(status_code=404, detail="Rapport introuvable. Relance l'enquête pour l'exporter.")
+        document = await asyncio.to_thread(
+            pdf_exporter.export_document, "heracles_report.html", _report_context(report["result"]))
+        name = "".join(c if c.isalnum() or c in "-_" else "_" for c in report["result"].get("username", ""))[:40]
+        return Response(document.content, media_type=document.media_type, headers={
+            "Content-Disposition": f'attachment; filename="OSINT_{name or "rapport"}.{document.extension}"',
+            "X-Sirius-Export-Engine": document.engine, "Cache-Control": "no-store",
+        })
 
     return router

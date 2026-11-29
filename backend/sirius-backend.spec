@@ -138,6 +138,10 @@ haccp_template = backend_dir / "templates" / "template_haccp.docx"
 if not haccp_template.is_file():
     raise SystemExit(f"Modèle Word HACCP introuvable : {haccp_template}")
 datas.append((str(haccp_template), "backend/templates"))
+pdf_templates = backend_dir / "templates" / "pdf"
+if not (pdf_templates / "base.html").is_file():
+    raise SystemExit(f"Gabarits PDF introuvables : {pdf_templates}")
+datas.append((str(pdf_templates), "backend/templates/pdf"))
 
 # Never ship owner credentials: refuse to build if any project data entry contains a .env file.
 for source, _target in datas:
@@ -185,6 +189,8 @@ analysis = Analysis(
         "torchaudio",
         "torchvision",
         "transformers",
+        # pdf_exporter l'importe a la demande ; GTK/Pango manquent sous Windows : repli reportlab.
+        "weasyprint",
     ],
     noarchive=False,
 )

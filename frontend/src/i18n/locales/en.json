@@ -1153,6 +1153,7 @@
   "Clé API Paiements (Stripe, PayPal…)": "Payments API key (Stripe, PayPal…)",
   "Clé Cerebras (gpt-oss-120b)": "Cerebras key (gpt-oss-120b)",
   "Clé fal.ai": "fal.ai key",
+  "Clé Gemini": "Gemini key",
   "Clé Gemini TTS": "Gemini TTS key",
   "Clé Google Maps": "Google Maps key",
   "Clé Google Maps refusée — le fond de carte ne peut pas s'afficher, mais la recherche et les itinéraires restent actifs.": "Google Maps key rejected — the base map cannot be displayed, but search and directions remain active.",

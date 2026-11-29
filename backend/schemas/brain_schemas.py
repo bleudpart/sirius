@@ -29,8 +29,18 @@ class _Computed(BaseModel):
 
 
 Say = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=300)]
-ModuleId = Annotated[str, BeforeValidator(lambda v: v.strip().lower() if isinstance(v, str) else v),
-                     StringConstraints(strict=True, pattern=r"^[a-z][a-z0-9_]{1,39}$")]
+# Fenetres reellement ouvrables par le HUD (prompt HERMES, moduleRegistry.js, windowController.js).
+# Toute autre cible renvoyee par le Cerveau 1 est refusee et bascule sur la conversation.
+KnownModule = Literal[
+    "about", "admin", "agora", "analytics", "architect", "argus", "atlas", "audit", "calliope", "cartographie",
+    "connections", "cortex", "dev", "display", "documents", "dossiers", "enterprise", "espace", "europeana",
+    "faceid", "files", "gallery", "gcal", "haccp", "hephaistos", "heracles", "install", "journal", "keraunos",
+    "keys", "locus", "media", "memory", "memorymgr", "messaging", "mythos", "news", "nexus", "nummarius",
+    "odysseia", "oracle", "outlook", "outlook_agenda", "outlook_read", "packager", "pantheon", "photo3d",
+    "planning", "plans", "pricing", "prime", "privacy", "productivity", "promethee", "promo", "pythagore",
+    "reveil", "scripts", "setup", "solon", "spotify", "themis", "trailer", "vision", "workflows",
+]
+ModuleId = Annotated[KnownModule, BeforeValidator(lambda v: v.strip().lower() if isinstance(v, str) else v)]
 
 
 class ModuleRoute(_LlmOutput):

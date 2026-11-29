@@ -143,3 +143,27 @@ test("the personal OpenAI key is sent only to the photo-reading routes", async (
     else window.__siriusApiFetchPatched = originalFlag;
   }
 });
+
+test("the personal Gemini key also reaches a Sentinel task retry", async () => {
+  const originalFetch = window.fetch;
+  const originalFlag = window.__siriusApiFetchPatched;
+  const nativeFetch = jest.fn().mockResolvedValue({ ok: true, status: 200 });
+  window.fetch = nativeFetch;
+  delete window.__siriusApiFetchPatched;
+  try {
+    jest.isolateModules(() => {
+      require("./AuthGate");
+      require("./apiKeyStorage").saveApiKeys({ gemini_tts: "AIza-personal-gemini" });
+    });
+    await window.fetch(`http://127.0.0.1:8001/api/cortex/tri/jobs/${"a".repeat(32)}/retry`, { method: "POST" });
+    await window.fetch("http://127.0.0.1:8001/api/cortex/tri/jobs", { method: "GET" });
+    const retry = new Headers(nativeFetch.mock.calls[0][1].headers);
+    expect(retry.get("X-Sirius-Gemini-Key")).toBe("AIza-personal-gemini");
+    expect(retry.get("X-Sirius-OpenAI-Key")).toBeNull();
+    expect(new Headers(nativeFetch.mock.calls[1][1].headers).get("X-Sirius-Gemini-Key")).toBeNull();
+  } finally {
+    window.fetch = originalFetch;
+    if (originalFlag === undefined) delete window.__siriusApiFetchPatched;
+    else window.__siriusApiFetchPatched = originalFlag;
+  }
+});

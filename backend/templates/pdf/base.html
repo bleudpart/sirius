@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>{{ title }}</title>
+<style>{% include "base.css" %}</style>
+</head>
+<body>
+<p class="print-hint">Version imprimable : utilisez « Imprimer » puis « Enregistrer au format PDF ».</p>
+<header>
+  <h1>{{ title }}</h1>
+  {% if subtitle %}<div class="subtitle">{{ subtitle }}</div>{% endif %}
+</header>
+{% if meta %}
+<dl class="meta">
+  {% for label, value in meta %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+</dl>
+{% endif %}
+{% if notice %}<p class="notice">{{ notice }}</p>{% endif %}
+{% block before_sections %}{% endblock %}
+{% for section in sections %}
+<section>
+  <h2>{{ section.heading }}</h2>
+  {% if section.rows %}
+  <table>
+    {% if section.columns %}<thead><tr>{% for column in section.columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>{% endif %}
+    <tbody>
+      {% for row in section.rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">{{ section.empty or "Aucun élément." }}</p>
+  {% endif %}
+</section>
+{% endfor %}
+{% block after_sections %}{% endblock %}
+<footer>{{ footer or "" }} — généré le {{ generated_at }} par ΣIRIUS.</footer>
+</body>
+</html>

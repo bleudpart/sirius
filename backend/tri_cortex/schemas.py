@@ -116,7 +116,7 @@ class Job(Contract):
     id: str
     context: TaskContext
     input: TaskInput
-    state: Literal["pending", "running", "retry", "done", "failed"]
+    state: Literal["pending", "running", "retry", "done", "failed", "awaiting_user_key"]
     attempts: int = Field(ge=0)
     created_at: AwareDatetime
     updated_at: AwareDatetime
@@ -303,6 +303,13 @@ class RetryableTaskError(CortexError):
 
 class TaskPermissionError(CortexError):
     pass
+
+
+class AwaitingUserKey(CortexError):
+    """Reprise sans cle BYOK en memoire : la cle du serveur n'est jamais utilisee a la place."""
+
+    def __init__(self):
+        super().__init__("Analyse en attente de votre cle API : relancez-la depuis ΣIRIUS avec votre cle personnelle.")
 
 
 class TaskPending(CortexError):

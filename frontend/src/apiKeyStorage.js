@@ -18,19 +18,24 @@ export function personalMarketHeaders() {
   return { "X-Sirius-Alphavantage-Key": key };
 }
 
-// Routes de lecture photo (multipart) : la clé OpenAI personnelle part en en-tête, uniquement vers elles.
+// Routes de lecture photo (multipart) et relance d'une tâche Sentinelle : les clés Vision personnelles
+// (OpenAI, Gemini AI Studio) partent en en-tête, uniquement vers elles.
 const VISION_PATHS = ["api/haccp/etiquettes/scan", "api/haccp/receptions/documents", "api/cortex/tri/vision"];
+const VISION_RETRY_PATH = /^api\/cortex\/tri\/jobs\/[0-9a-f-]{32,36}\/retry$/i;
 
 export function personalVisionHeaders(path) {
-  const key = loadApiKeys().openai;
+  const keys = loadApiKeys();
   const clean = String(path || "").split(/[?#]/)[0].replace(/\/$/, "");
-  if (!key || !VISION_PATHS.includes(clean)) return {};
+  if (!(keys.openai || keys.gemini_tts) || !(VISION_PATHS.includes(clean) || VISION_RETRY_PATH.test(clean))) return {};
   try {
     assertSecureKeyTransport();
   } catch {
     return {};
   }
-  return { "X-Sirius-OpenAI-Key": key };
+  return {
+    ...(keys.openai ? { "X-Sirius-OpenAI-Key": keys.openai } : {}),
+    ...(keys.gemini_tts ? { "X-Sirius-Gemini-Key": keys.gemini_tts } : {}),
+  };
 }
 
 export function saveApiKeys(keys) {

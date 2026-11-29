@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{# Devis Ventes : sections de lignes, puis totaux et zone d'acceptation (contexte : totals, validity). #}
+{% block after_sections %}
+{% if totals %}
+<table class="totals">
+  {% for label, value in totals %}<tr><th>{{ label }}</th><td>{{ value }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+{% if validity %}<p class="muted">{{ validity }}</p>{% endif %}
+<div class="signature"><div>Bon pour accord — client</div><div>Émetteur</div></div>
+{% endblock %}

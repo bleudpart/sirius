@@ -103,7 +103,7 @@ def test_memory_payload_is_dated_and_lists_found_profiles_only():
     assert data["entities"] == [{"kind": "pseudo", "name": "JohnDoe"}]
 
 
-def _app(scan, memory, user="u1"):
+def _app(scan, memory, user="u1", db=None):
     async def require_user(request, db):
         if user is None:
             raise HTTPException(status_code=401, detail="Session requise")
@@ -111,8 +111,24 @@ def _app(scan, memory, user="u1"):
 
     services = SimpleNamespace(memory_event=memory)
     app = FastAPI()
-    app.include_router(make_heracles_router(None, require_user, services, scan=scan), prefix="/api")
+    app.include_router(make_heracles_router(db or _db(), require_user, services, scan=scan), prefix="/api")
     return TestClient(app)
+
+
+def _db():
+    import uuid
+    from local_docstore import LocalDocStore
+    return LocalDocStore(_DB_DIR[0] / f"heracles-{uuid.uuid4().hex}.db")
+
+
+_DB_DIR = [None]
+
+
+@pytest.fixture(autouse=True)
+def _db_dir(tmp_path):
+    _DB_DIR[0] = tmp_path
+    yield
+    _DB_DIR[0] = None
 
 
 def _fake_scan(username):
@@ -177,3 +193,63 @@ def test_route_reports_timeout_and_memory_failure_without_crashing():
     data = _app(_fake_scan("johndoe"), memory).post(
         "/api/heracles/check", json={"input": "johndoe", "authorized": True}).json()
     assert data["result"]["memorized"] is False
+
+def _scan_with_statuses(_):
+    async def scan(username):
+        return {"type": "username", "username": username, "engine": "http", "checked_at": "2026-11-20T10:00:00+00:00",
+                "results": [
+                    {"platform": "github", "label": "GitHub", "url": "https://github.com/johndoe", "status": "trouvé"},
+                    {"platform": "npm", "label": "npm", "url": "https://www.npmjs.com/~johndoe", "status": "incertain"},
+                    {"platform": "pypi", "label": "PyPI", "url": "https://pypi.org/user/johndoe/", "status": "absent"},
+                ], "links": [], "summary": "1 profil trouvé."}
+    return scan
+
+
+async def _no_memory(*args):
+    return None
+
+
+def test_pdf_export_belongs_to_its_owner_and_ignores_client_content(monkeypatch):
+    import pdf_exporter
+
+    captured = []
+
+    def export(template, context):
+        captured.append((template, context))
+        return pdf_exporter.ExportedDocument(b"%PDF-1.4 test", "application/pdf", "pdf", "reportlab")
+
+    monkeypatch.setattr(pdf_exporter, "export_document", export)
+    db = _db()
+    owner = _app(_scan_with_statuses(None), _no_memory, db=db)
+    report_id = owner.post("/api/heracles/check", json={"input": "johndoe", "authorized": True}).json()["result"]["report_id"]
+
+    assert _app(_scan_with_statuses(None), _no_memory, user="u2", db=db).post(
+        "/api/heracles/pdf", json={"report_id": report_id}).status_code == 404
+    assert _app(_scan_with_statuses(None), _no_memory, user=None, db=db).post(
+        "/api/heracles/pdf", json={"report_id": report_id}).status_code == 401
+    assert owner.post("/api/heracles/pdf", json={"payload": {"result": "injecté"}}).status_code == 422
+
+    reply = owner.post("/api/heracles/pdf", json={"report_id": report_id, "payload": {"username": "autre"}})
+    assert reply.status_code == 200
+    assert reply.content == b"%PDF-1.4 test"
+    assert reply.headers["content-disposition"] == 'attachment; filename="OSINT_johndoe.pdf"'
+    template, context = captured[0]
+    assert template == "heracles_report.html"
+    assert ("Cible", "johndoe") in context["meta"] and ("Date de l'enquête", "20/11/2026 10:00 UTC") in context["meta"]
+    confirmed, manual = context["sections"]
+    assert confirmed["rows"] == [["GitHub", "https://github.com/johndoe"]]
+    assert manual["rows"] == [["npm", "https://www.npmjs.com/~johndoe"]]
+
+
+def test_pdf_export_falls_back_to_printable_html_without_pdf_engines(monkeypatch):
+    import pdf_exporter
+
+    monkeypatch.setattr(pdf_exporter, "_weasyprint", lambda html: None)
+    monkeypatch.setattr(pdf_exporter, "_reportlab", lambda context: None)
+    client = _app(_scan_with_statuses(None), _no_memory)
+    report_id = client.post("/api/heracles/check", json={"input": "johndoe", "authorized": True}).json()["result"]["report_id"]
+    reply = client.post("/api/heracles/pdf", json={"report_id": report_id})
+    assert reply.status_code == 200
+    assert reply.headers["content-type"].startswith("text/html")
+    assert reply.headers["content-disposition"].endswith('OSINT_johndoe.html"')
+    assert "Liens à vérifier manuellement" in reply.text and "https://www.npmjs.com/~johndoe" in reply.text

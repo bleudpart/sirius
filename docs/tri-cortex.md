@@ -112,6 +112,28 @@ Le résumé daté (profils trouvés uniquement) est enregistré comme événemen
 le Cerveau 2 puisse le croiser dans la conversation. Les recherches par email,
 téléphone ou nom ne sont pas encore disponibles.
 
+Chaque enquête est conservée 30 jours dans `heracles_reports` (effacée avec le
+compte) et renvoie un `report_id`. Le bouton « RAPPORT PDF » appelle
+`POST /api/heracles/pdf` avec ce seul identifiant : la session est exigée, un
+rapport d'un autre utilisateur répond 404 et aucun contenu envoyé par le client
+n'est imprimé. Le rapport indique la cible, la date, les profils confirmés et
+les liens « incertain » à vérifier soi-même.
+
+### Export PDF commun
+
+`backend/pdf_exporter.py` rend un gabarit Jinja2 de `backend/templates/pdf/`
+(`heracles_report.html`, `sales_quote.html`, `haccp_register.html`, partageant
+`base.html` et `base.css`) avec un contexte commun : `title`, `meta`,
+`sections`, `notice`, `footer`. Moteurs, du meilleur au plus simple :
+
+1. WeasyPrint, importé seulement s'il est installé (GTK/Pango requis). Il est
+   exclu du paquet Windows.
+2. reportlab, déjà embarqué : PDF sobre construit depuis le même contexte.
+3. Page HTML imprimable (`text/html`), téléchargée en `.html`.
+
+Aucun de ces replis ne produit d'erreur 500. Les gabarits Ventes et HACCP sont
+prêts mais pas encore branchés à une route.
+
 ## Ingestion documentaire unifiée
 
 `backend/document_ingestor.py` normalise les PDF, DOCX, XLSX, CSV, JSON, textes
@@ -141,7 +163,8 @@ sans dépendance supplémentaire) :
 - `RoutingDecision` valide la sortie du routeur HERMES (`parse_intent`). Le
   Cerveau 1 garde le mode `json_object` pour ne pas ajouter de latence ; une
   sortie invalide est journalisée puis traitée comme une question `general`.
-  Les cibles de modules suivent un motif d'identifiant, pas une liste fermée.
+  Les cibles de modules forment une liste fermée (`KnownModule`) des
+  identifiants réels de ΣIRIUS : une cible inventée est refusée.
 - `HaccpExtraction` (lot, DLC, produit) est ajoutée à `VisionResult.haccp`.
   `ILLISIBLE` devient `null` et une relecture humaine reste obligatoire.
 - `MarginAlert` est ajoutée au résultat de l'audit des marges
@@ -153,13 +176,24 @@ sans dépendance supplémentaire) :
 `backend/structured_output.py` demande d'abord un JSON Schema natif non strict,
 puis se replie sur `json_object` si le fournisseur refuse le schéma. Si la
 validation Pydantic échoue, le repli existant prend le relais sans erreur
-bloquante.
+bloquante. Pour Gemini, `gemini_structured_json` suit le même principe :
+`response_json_schema`, puis `response_mime_type` JSON seul, puis texte libre.
+`response_json_schema` accepte les `$defs` et `anyOf` des schémas Pydantic, que
+l'ancien `response_schema` refuse.
 
-La lecture des photos HACCP utilise la clé OpenAI personnelle de l'utilisateur
-(en-tête `X-Sirius-OpenAI-Key`, envoyé uniquement vers les routes Vision) ou, à
-défaut, `OPENAI_API_KEY` du serveur. Pour le tri-cortex, la clé est gardée en
-mémoire au plus 10 minutes (`tri_cortex/credentials.py`) et n'est jamais
-écrite : une reprise après redémarrage utilise la clé du serveur.
+La lecture des photos HACCP choisit, dans l'ordre : la clé OpenAI personnelle
+(en-tête `X-Sirius-OpenAI-Key`), la clé Gemini personnelle (en-tête
+`X-Sirius-Gemini-Key`, champ « Clé Gemini » des réglages), puis, pour un envoi
+direct seulement, `OPENAI_API_KEY` du serveur. Ces en-têtes ne partent que vers
+les routes Vision et la relance d'une tâche. Gemini utilise
+`gemini-2.5-flash` (`SIRIUS_GEMINI_VISION_MODEL`), puis
+`gemini-flash-lite-latest` si le modèle est saturé.
+
+Pour le tri-cortex, les clés sont gardées en mémoire au plus 10 minutes
+(`tri_cortex/credentials.py`) et ne sont jamais écrites en SQLite. Une tâche
+photo reprise sans clé en mémoire (redémarrage, expiration) n'utilise jamais
+la clé du serveur : elle passe à l'état `awaiting_user_key` sans appel au
+fournisseur. ZEUS CORTEX propose alors « Relancer avec ma clé ».
 
 ## Les deux agents du Cerveau 1
 
@@ -211,8 +245,9 @@ contient que des identifiants.
   quarantaine en `failed`, sans boucle de redémarrage.
 - Capacité de 64 tâches non terminées par subagent ; au-delà, la demande est
   refusée explicitement (HTTP 503), sans perte silencieuse.
-- `POST /jobs/{id}/retry` relance manuellement une tâche en échec, sous les
-  mêmes contrôles de droits et de capacité.
+- `POST /jobs/{id}/retry` relance manuellement une tâche en échec ou en attente
+  de clé (`awaiting_user_key`), sous les mêmes contrôles de droits et de
+  capacité ; les clés Vision de cette requête sont redéposées en mémoire.
 
 La file est **côté serveur**. Une photo jamais transmise depuis un téléphone hors
 réseau n'est pas enregistrée par Tri-Cortex.
@@ -292,7 +327,7 @@ Sous `/api/cortex/tri`, réponses `private, no-store` :
 | GET | `` | Trame courante pour les périmètres de la session |
 | GET | `/jobs` | 20 dernières tâches autorisées |
 | GET | `/jobs/{id}` | Détail et résultat privés |
-| POST | `/jobs/{id}/retry` | Relance d'une tâche en échec (202) |
+| POST | `/jobs/{id}/retry` | Relance d'une tâche en échec ou en attente de clé (202) |
 | POST | `/vision` | Image multipart `label` ou `invoice`, clé de requête facultative (202) |
 | POST | `/price-audit` | Audit de prix avec sources confirmées (202) |
 | WS | `/stream` | Trames continues ; jeton par cookie, en-tête ou sous-protocole |

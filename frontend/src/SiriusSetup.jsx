@@ -37,7 +37,7 @@ const KEY_META = {
   gmaps: { service: "gmaps", label: "Clé Google Maps", tag: "carte Google LOCUS", url: "https://console.cloud.google.com/apis/credentials", ph: "AIza...", note: "Clé Maps JavaScript API utilisée dans le navigateur. Restreignez-la aux origines autorisées. Le test côté serveur ne confirme pas la carte ; la recherche d'adresses n'est pas disponible actuellement." },
   alphavantage: { service: "alphavantage", label: "Clé Alpha Vantage", tag: "bourse ORACLE", url: "https://www.alphavantage.co/support/#api-key", ph: "...", note: "Cotations boursières réelles (25 req/jour)." },
   google_tts: { service: "google_tts", label: "Clé Google TTS", tag: "lecture vocale cloud · optionnelle", url: "https://console.cloud.google.com/apis/credentials", ph: "...", note: "La lecture locale de l'appareil reste possible sans cette clé." },
-  gemini_tts: { service: "gemini_tts", label: "Clé Gemini TTS", tag: "lecture vocale Gemini · optionnelle", url: "https://aistudio.google.com/api-keys", ph: "...", note: "Service facultatif, soumis à la tarification de votre fournisseur." },
+  gemini_tts: { service: "gemini_tts", label: "Clé Gemini", tag: "voix Gemini et lecture photo HACCP · optionnelle", url: "https://aistudio.google.com/api-keys", ph: "...", note: "Sert à la lecture vocale Gemini et, sans clé OpenAI, à la lecture des photos HACCP. Service facultatif, soumis à la tarification de votre fournisseur." },
   openai: { service: "openai", label: "Clé OpenAI", tag: "lecture photo HACCP · optionnelle", url: "https://platform.openai.com/api-keys", ph: "sk-...", note: "Lit les étiquettes et factures HACCP en photo avec votre propre compte. Sans cette clé, la lecture utilise le service du serveur s'il est configuré." },
 };
 const KEY_GUIDE = {

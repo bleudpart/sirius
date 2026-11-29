@@ -51,6 +51,8 @@ def _fake_project(tmp_path, with_frontend=True):
         (voice / relative).write_bytes(b"asset")
     (project / "backend" / "templates").mkdir()
     (project / "backend" / "templates" / "template_haccp.docx").write_bytes(b"docx")
+    (project / "backend" / "templates" / "pdf").mkdir()
+    (project / "backend" / "templates" / "pdf" / "base.html").write_text("<html></html>", encoding="utf-8")
     if with_frontend:
         js = project / "frontend" / "build" / "static" / "js"
         js.mkdir(parents=True)
@@ -102,6 +104,9 @@ def test_spec_prioritizes_coherent_system_visual_cpp_runtimes(monkeypatch, tmp_p
 
     runtimes = {item for item in captured["binaries"] if item[1] == "."}
     assert runtimes == {(str(runtime_dir / name), ".") for name in names}
+    templates = tmp_path / "project" / "backend" / "templates" / "pdf"
+    assert (str(templates), "backend/templates/pdf") in captured["datas"]
+    assert "weasyprint" in captured["excludes"]
 
 
 @pytest.mark.parametrize("missing", ["msvcp140.dll", "vcruntime140_1.dll"])

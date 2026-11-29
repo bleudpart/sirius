@@ -1,0 +1,21 @@
+@page { size: A4; margin: 16mm; @bottom-right { content: counter(page) " / " counter(pages); font-size: 8pt; color: #555; } }
+* { box-sizing: border-box; }
+body { font-family: "DejaVu Sans", Arial, Helvetica, sans-serif; font-size: 9.5pt; color: #14202a; line-height: 1.4; margin: 0; }
+header { border-bottom: 2px solid #0b3a53; padding-bottom: 6pt; margin-bottom: 10pt; }
+h1 { font-size: 17pt; color: #0b3a53; margin: 0 0 2pt; letter-spacing: .5pt; }
+h2 { font-size: 11.5pt; color: #0b3a53; margin: 14pt 0 5pt; border-left: 3px solid #1d8fb8; padding-left: 6pt; }
+.subtitle, .muted, footer { color: #555; font-size: 8.5pt; }
+dl.meta { display: grid; grid-template-columns: 42mm 1fr; gap: 2pt 8pt; margin: 0 0 8pt; }
+dl.meta dt { font-weight: bold; }
+dl.meta dd { margin: 0; overflow-wrap: anywhere; }
+.notice { border: 1px solid #d9b25c; background: #fff8e6; padding: 6pt 8pt; font-size: 8.5pt; }
+table { width: 100%; border-collapse: collapse; page-break-inside: auto; }
+th, td { border: 1px solid #b9c7cf; padding: 4pt 5pt; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+th { background: #e7f1f5; }
+tr { page-break-inside: avoid; }
+.totals { margin-top: 8pt; margin-left: auto; width: 45%; }
+.signature { margin-top: 18pt; display: grid; grid-template-columns: 1fr 1fr; gap: 12pt; }
+.signature div { border-top: 1px solid #555; padding-top: 4pt; min-height: 18mm; }
+footer { margin-top: 16pt; border-top: 1px solid #ccc; padding-top: 5pt; }
+.print-hint { background: #0b3a53; color: #fff; padding: 6pt 8pt; margin-bottom: 10pt; font-size: 9pt; }
+@media print { .print-hint { display: none; } }

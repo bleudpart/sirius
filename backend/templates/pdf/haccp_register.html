@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{# Registre HACCP : sections de releves, puis visa du responsable (contexte : responsible). #}
+{% block after_sections %}
+<div class="signature">
+  <div>Responsable : {{ responsible or "" }}</div>
+  <div>Visa et date de contrôle</div>
+</div>
+{% endblock %}

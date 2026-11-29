@@ -6,8 +6,8 @@ from tri_cortex.brains import Brain1FastStream, Brain2DeepReasoning
 from tri_cortex.credentials import EphemeralKeys
 from tri_cortex.runtime import Authorize, BaseSubAgent
 from tri_cortex.schemas import (
-    AgentId, ArchiveInput, FinancialInput, Job, JsonObject, MemoryInput, PriceInput, PurgeInput, SanitaryInput,
-    VisionInput, VisionResult,
+    AgentId, ArchiveInput, AwaitingUserKey, FinancialInput, Job, JsonObject, MemoryInput, PriceInput, PurgeInput,
+    SanitaryInput, VisionInput, VisionResult,
 )
 from tri_cortex.store import OfflineStore, run_io
 from tri_cortex.telemetry import Telemetry
@@ -26,8 +26,11 @@ class SubagentVision(BaseSubAgent):
         if not isinstance(job.input, VisionInput):
             raise ValueError("Tache incompatible avec Vision.")
         content = await run_io(self.store.image, job.context.scope, job.input.image_digest, job.input.mime_type)
+        keys = self.keys.peek(job.context.scope, job.input.image_digest)
+        if keys is None:
+            raise AwaitingUserKey()
         # Chaque tache tourne dans sa propre copie de contexte : la cle reste limitee a ce job.
-        bind_keys(self.keys.peek(job.context.scope, job.input.image_digest))
+        bind_keys(keys)
         extracted = await self.reader(content, job.input.mime_type, job.input.kind)
         validated = await self.brain2.validate_vision(job.context, extracted, job.id)
         return await self.brain1.publish(job.context, job.id, validated.model_dump(mode="json"))

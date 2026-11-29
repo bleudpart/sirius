@@ -12,8 +12,8 @@ from tri_cortex.brain1_agents import HERMES, IRIS, Brain1Agent
 from tri_cortex.brains import Brain1FastStream, Brain2DeepReasoning
 from tri_cortex.credentials import EphemeralKeys
 from tri_cortex.schemas import (
-    AGENT_IDS, BRAIN1_AGENT_IDS, TASK_AGENTS, AgentId, CortexError, Job, JsonObject, QueueUnavailable,
-    RetryableTaskError, TaskContext, TaskFailed, TaskInput, TaskPending, VisionInput, VisionResult,
+    AGENT_IDS, BRAIN1_AGENT_IDS, TASK_AGENTS, AgentId, AwaitingUserKey, CortexError, Job, JsonObject,
+    QueueUnavailable, RetryableTaskError, TaskContext, TaskFailed, TaskInput, TaskPending, VisionInput, VisionResult,
 )
 from tri_cortex.store import OfflineStore, run_io, utc_now
 from tri_cortex.telemetry import EventBus, Telemetry
@@ -127,6 +127,11 @@ class BaseSubAgent(ABC):
                 else:
                     error = operation.exception()
                 if error is not None:
+                    if isinstance(error, AwaitingUserKey):
+                        await run_io(self.store.await_key, job.id, self._owner, str(error))
+                        self.telemetry.flow(job.context.scope, self.node_id, "brain_3", job.id, "task_failed")
+                        logger.warning("[SENTINEL] Tache %s en attente de la cle BYOK de l'utilisateur", job.id)
+                        return
                     retry = isinstance(error, (RetryableTaskError, OSError, sqlite3.Error))
                     code = type(error).__name__
                     message = str(error) if isinstance(error, CortexError) else (
@@ -329,9 +334,18 @@ class TriCortexOrchestrator:
         if not self.brain3.active:
             raise QueueUnavailable("Sentinel est arrete ; aucune image mise en file.")
         digest = await run_io(self.store.put_image, context.scope, content, mime_type)
-        from provider_access import personal_key
+        from provider_access import vision_personal_keys
 
-        openai_key = personal_key("openai")
-        self.vision_keys.put(context.scope, digest, {"openai": openai_key} if openai_key else {})
+        self.vision_keys.put(context.scope, digest, vision_personal_keys())
         payload = VisionInput(kind=kind, image_digest=digest, mime_type=mime_type)
         return await self.brain3.submit(context, payload, request_key)
+
+    async def retry(self, job_id: str, scopes: frozenset[str], actor_id: str) -> Job:
+        """Relance manuelle : l'utilisateur fournit de nouveau sa cle, gardee en memoire seulement."""
+        job = await run_io(self.store.retry, job_id, scopes, actor_id)
+        if isinstance(job.input, VisionInput):
+            from provider_access import vision_personal_keys
+
+            self.vision_keys.put(job.context.scope, job.input.image_digest, vision_personal_keys())
+        self.brain3.agents[TASK_AGENTS[job.input.kind]].offer(job.id)
+        return job

@@ -35,7 +35,7 @@ const TASKS = {
   analyse_financiere: "Analyse financière", finance_direct: "Finance directe", ticket_caisse: "Ticket de caisse",
   intent: "Compréhension d’une commande",
 };
-const JOB_STATES = { pending: "En attente", running: "En cours", retry: "Reprise planifiée", done: "Terminée", failed: "En échec" };
+const JOB_STATES = { pending: "En attente", running: "En cours", retry: "Reprise planifiée", done: "Terminée", failed: "En échec", awaiting_user_key: "En attente de votre clé API" };
 const count = (value) => Number.isSafeInteger(value) && value >= 0;
 const finite = (value) => typeof value === "number" && Number.isFinite(value);
 const fraction = (value) => finite(value) && value >= 0 && value <= 1;
@@ -378,8 +378,9 @@ export default function ZeusTriCortex() {
         <div><b>{TASKS[job.kind]}</b> · {JOB_STATES[job.state]} · {job.attempts} tentative(s)
           {job.error_message && <p>{job.error_message}</p>}</div>
         <button type="button" className="zcx-brain-button" disabled={Boolean(busy)} onClick={() => action(job)}>Voir le résultat</button>
-        {job.state === "failed" && <button type="button" className="zcx-brain-button" disabled={Boolean(busy)}
-          onClick={() => action(job, true)}>Relancer cette analyse</button>}
+        {(job.state === "failed" || job.state === "awaiting_user_key") && <button type="button" className="zcx-brain-button"
+          disabled={Boolean(busy)} onClick={() => action(job, true)}>
+          {job.state === "awaiting_user_key" ? "Relancer avec ma clé" : "Relancer cette analyse"}</button>}
       </article>)}
       {detail && <div className="tri-result">
         <h3>Résultat de l’analyse · {JOB_STATES[detail.state]}</h3>

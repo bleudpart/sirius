@@ -1,8 +1,10 @@
 """Cles BYOK des taches Vision differees, gardees en memoire seulement.
 
 Le worker du Cerveau 3 tourne hors de la requete HTTP : la cle personnelle de l'utilisateur
-est donc deposee ici le temps du traitement. Elle n'est jamais ecrite dans SQLite ; apres
-expiration ou redemarrage, la tache reprend avec la cle du serveur.
+est donc deposee ici le temps du traitement. Elle n'est jamais ecrite dans SQLite.
+Un depot vide signifie « envoi direct sans cle personnelle » : la cle du serveur reste permise.
+Sans depot (redemarrage, expiration), peek renvoie None et la tache attend la cle de l'utilisateur ;
+elle ne reprend jamais en silence avec la cle du serveur.
 """
 import time
 from collections import OrderedDict
@@ -24,12 +26,11 @@ class EphemeralKeys:
         now = time.monotonic()
         slot = (scope, digest)
         self._items.pop(slot, None)
-        if keys:
-            self._items[slot] = (now + self.ttl, dict(keys))
+        self._items[slot] = (now + self.ttl, {name: key for name, key in keys.items() if key})
         self._prune(now)
 
-    def peek(self, scope: str, digest: str) -> dict[str, str]:
+    def peek(self, scope: str, digest: str) -> dict[str, str] | None:
         """Sans retrait : une reprise automatique de la meme tache retrouve la cle."""
         self._prune(time.monotonic())
         item = self._items.get((scope, digest))
-        return dict(item[1]) if item else {}
+        return dict(item[1]) if item else None

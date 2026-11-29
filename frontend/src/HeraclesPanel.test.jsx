@@ -75,3 +75,31 @@ test("a voice-requested username waits for the legitimate-purpose confirmation",
   expect(scanCalls()).toHaveLength(1);
   expect(JSON.parse(scanCalls()[0][1].body)).toEqual({ input: "johndoe", authorized: true });
 });
+
+test("the PDF report is requested by its server id and saved as printable HTML when no PDF engine exists", async () => {
+  const scan = {
+    ok: true, intent: "heracles.check", responseText: "Enquête terminée.", disclaimer: "Données publiques.",
+    parameters: { input: "johndoe", inputType: "username" },
+    result: { type: "username", summary: "ok", report_id: "a".repeat(32), results: [] },
+  };
+  global.fetch = jest.fn(async (url) => {
+    if (String(url).endsWith("/heracles/check")) return { ok: true, json: async () => scan };
+    if (String(url).endsWith("/heracles/pdf")) {
+      return { ok: true, headers: new Headers({ "Content-Type": "text/html; charset=utf-8" }), blob: async () => new Blob(["<p>r</p>"]) };
+    }
+    return { ok: true, json: async () => ({ characters: [] }) };
+  });
+  URL.createObjectURL = jest.fn(() => "blob:rapport");
+  URL.revokeObjectURL = jest.fn();
+  const downloads = [];
+  jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function click() { downloads.push(this.download); });
+
+  await act(async () => root.render(<HeraclesPanel initialInput="johndoe" />));
+  await act(async () => host.querySelector('[data-testid="heracles-authorized"]').click());
+  await act(async () => host.querySelector('[data-testid="heracles-check-btn"]').click());
+  await act(async () => host.querySelector('[data-testid="heracles-pdf-btn"]').click());
+
+  const pdfCall = global.fetch.mock.calls.find(([url]) => String(url).endsWith("/heracles/pdf"));
+  expect(JSON.parse(pdfCall[1].body)).toEqual({ report_id: "a".repeat(32) });
+  expect(downloads).toEqual(["OSINT_johndoe.html"]);
+});

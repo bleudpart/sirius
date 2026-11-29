@@ -41,7 +41,7 @@ PERSONAL_COLLECTIONS = (
     "sirius_work_dispatches", "sirius_work_receipts", "sirius_work_reminders",
     "sirius_work_reminder_controls", "sirius_work_reminder_outcomes",
     "sirius_work_notifications", "sirius_work_hubs", "sirius_veille_settings",
-    "microsoft_oauth",
+    "microsoft_oauth", "heracles_reports",
 )
 REVIEW_COLLECTIONS = (
     "b2b_suppliers", "b2b_clients", "b2b_orders", "b2b_manager_links", "b2b_portal_settings",

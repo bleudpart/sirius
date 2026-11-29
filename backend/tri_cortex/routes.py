@@ -20,7 +20,7 @@ from enterprise import effective_permissions
 from services.haccp_images import MAX_IMAGE_BYTES, validate_source_image
 from tri_cortex.runtime import TriCortexOrchestrator
 from tri_cortex.schemas import (
-    CortexFrame, Job, PriceAuditInput, PriceInput, QueueUnavailable, TASK_AGENTS,
+    CortexFrame, Job, PriceAuditInput, PriceInput, QueueUnavailable,
     TaskConflict, TaskContext,
 )
 from tri_cortex.services import DocumentDatabase
@@ -125,8 +125,7 @@ def make_cortex_router(db: DocumentDatabase, require_user: Auth, runtime: TriCor
                 return Job.model_validate(await cloud_link.relay_cortex("POST", f"/jobs/{job_id.hex}/retry"))
             if not runtime.brain3.active:
                 raise QueueUnavailable("Sentinel est arrete ; reprise non acceptee.")
-            job = await run_io(runtime.store.retry, job_id.hex, scopes, actor)
-            runtime.brain3.agents[TASK_AGENTS[job.input.kind]].offer(job.id)
+            job = await runtime.retry(job_id.hex, scopes, actor)
             return job
 
     @router.post("/vision", response_model=Job, status_code=202)

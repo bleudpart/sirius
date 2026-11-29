@@ -1,4 +1,5 @@
 import asyncio
+import re
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -33,9 +34,18 @@ def test_routing_decisions_are_normalised(data, expected):
 @pytest.mark.parametrize("data", [
     {"action": "delete_everything"}, {"action": "open_module"}, {"action": "open_module", "target": "../etc"},
     {"action": "open_module", "target": 12}, [], "general", None,
+    {"action": "open_module", "target": "finance"}, {"action": "close_module", "target": "osint"},
 ])
 def test_invalid_routing_decisions_are_refused(data):
     assert validate_routing(data, "bonjour") is None
+
+
+def test_every_module_named_by_the_router_prompt_is_accepted():
+    listed = sirius_brain._INTENT_SYSTEM_PROMPT.split("<id> est l'identifiant", 1)[1].split("\n\n", 1)[0]
+    ids = [part.strip(" .\n") for part in re.sub(r"\([^)]*\)", "", listed.split(":", 1)[1]).split(",")]
+    assert len(ids) > 40
+    for target in ids:
+        assert validate_routing({"action": "open_module", "target": target}, "x")["target"] == target
 
 
 def test_parse_intent_falls_back_to_general_on_invalid_model_output(monkeypatch):

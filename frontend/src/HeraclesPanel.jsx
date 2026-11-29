@@ -86,23 +86,30 @@ export default function HeraclesPanel({ onClose, onSpeak, initialInput }) {
   };
 
   const exportPdf = useCallback(async () => {
-    if (!out) return;
+    const reportId = out && out.result && out.result.report_id;
+    if (!reportId) { setError("Rapport indisponible : relance l'enquête pour l'exporter."); return; }
     setExporting(true);
     try {
       const r = await fetch(`${API}/heracles/pdf`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ payload: out }),
+        body: JSON.stringify({ report_id: reportId }),
       });
-      if (!r.ok) { setError("Export PDF impossible."); setExporting(false); return; }
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        setError(d.detail || "Export PDF impossible.");
+        setExporting(false);
+        return;
+      }
+      const isPdf = (r.headers.get("Content-Type") || "").includes("application/pdf");
       const blob = await r.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `OSINT_${(out.parameters.input || "rapport").replace(/[^\w-]+/g, "_").slice(0, 40)}.pdf`;
+      a.download = `OSINT_${(out.parameters.input || "rapport").replace(/[^\w-]+/g, "_").slice(0, 40)}.${isPdf ? "pdf" : "html"}`;
       document.body.appendChild(a); a.click(); a.remove();
       URL.revokeObjectURL(url);
-      onSpeak && onSpeak("Rapport OSINT exporté en PDF.");
+      onSpeak && onSpeak(isPdf ? "Rapport OSINT exporté en PDF." : "Rapport OSINT exporté en page imprimable.");
     } catch (_) { setError("Backend injoignable."); }
     setExporting(false);
   }, [out, onSpeak]);
@@ -200,9 +207,9 @@ export default function HeraclesPanel({ onClose, onSpeak, initialInput }) {
             <div className="her-result" data-testid="heracles-result">
               <div className="her-typebadge" data-testid="heracles-type">
                 {TypeIcon && <TypeIcon size={13} />} {(TYPE_META[p.inputType] || {}).label} · <b>{p.input}</b>
-                <button className="her-pdf" onClick={exportPdf} disabled={exporting} data-testid="heracles-pdf-btn" title="Exporter le rapport en PDF">
+                {res.report_id && <button className="her-pdf" onClick={exportPdf} disabled={exporting} data-testid="heracles-pdf-btn" title="Exporter le rapport en PDF">
                   {exporting ? <Loader2 size={12} className="spin" /> : <FileDown size={12} />} RAPPORT PDF
-                </button>
+                </button>}
                 <button className="her-pdf" onClick={() => setShow3D(true)} data-testid="heracles-3d-btn" title="Projection 3D du rapport">
                   <Boxes size={12} /> VUE 3D
                 </button>

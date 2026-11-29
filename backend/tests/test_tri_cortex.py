@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 import pytest
 from pydantic import ValidationError
 
+from provider_access import bind_keys
 from schemas.haccp import EtiquetteVisionOutput
 from tri_cortex.brains import Brain2DeepReasoning
 from tri_cortex.runtime import TriCortexOrchestrator
@@ -47,6 +48,10 @@ def runtime(tmp_path, reader, **kwargs):
         sanitary_reader=empty, financial_handler=empty, archive_handler=empty,
         heartbeat_interval=0.01, retry_delay=0.01, **kwargs,
     )
+
+
+def stored(tmp_path):
+    return "".join(path.read_bytes().decode("latin-1") for path in tmp_path.glob("cortex.sqlite3*"))
 
 
 async def until(condition, timeout=4):
@@ -168,10 +173,22 @@ def test_offline_retry_is_bounded_and_survives_new_runtime(tmp_path):
         resumed = runtime(tmp_path, unavailable)
         await resumed.start()
         try:
+            # Redemarrage : aucune cle en memoire, donc ni appel fournisseur ni repli sur la cle du serveur.
+            await until(lambda: resumed.store.get(job.id, frozenset({context.scope})).state == "awaiting_user_key")
+            parked = resumed.store.get(job.id, frozenset({context.scope}))
+            assert calls == 0 and parked.error_code == "AwaitingUserKey" and "votre cle" in parked.error_message
+            assert "sk-" not in stored(tmp_path)
+
+            bind_keys({"openai": "sk-relance-utilisateur-0000"})
+            try:
+                await resumed.retry(job.id, frozenset({context.scope}), "one")
+            finally:
+                bind_keys({})
             await until(lambda: resumed.store.get(job.id, frozenset({context.scope})).state == "failed")
-            assert calls == 2
+            assert calls == 3
             assert resumed.store.get(job.id, frozenset({context.scope})).attempts == 3
             assert resumed.store.image(context.scope, job.input.image_digest, "image/png") == b"persistent-original"
+            assert "sk-relance" not in stored(tmp_path)
         finally:
             await resumed.stop()
 

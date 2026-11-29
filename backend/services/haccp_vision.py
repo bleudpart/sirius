@@ -12,10 +12,13 @@ from openai import APIError, AsyncOpenAI
 from pydantic import ValidationError
 
 from schemas.haccp import Allergene, EtiquetteVisionOutput, OriginesProduit
-from structured_output import JSON_OBJECT, structured_completion
+from structured_output import JSON_OBJECT, gemini_structured_json, structured_completion
 
 logger = logging.getLogger(__name__)
 VISION_MODEL = "gpt-4o-mini"
+GEMINI_VISION_MODEL = os.getenv("SIRIUS_GEMINI_VISION_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+# Modele de secours quand le premier est sature (5xx) : la photo est relue, jamais completee.
+GEMINI_VISION_FALLBACK = "gemini-flash-lite-latest"
 
 
 class VisionConfigurationError(RuntimeError):
@@ -164,11 +167,56 @@ def _decode(response) -> object:
         raise VisionAnalysisError("Les donnees Vision sont invalides. Reprenez une photo lisible.") from error
 
 
-def vision_key() -> str:
-    """Cle OpenAI personnelle (BYOK) en priorite, sinon la cle du serveur."""
+def vision_provider() -> tuple[str, str]:
+    """OpenAI personnelle, puis Gemini personnelle, puis OpenAI du serveur (envoi direct seulement).
+
+    Une tache Sentinelle reprise sans cle en memoire n'arrive jamais ici : elle attend la cle de l'utilisateur.
+    """
     from provider_access import personal_key
 
-    return personal_key("openai") or os.getenv("OPENAI_API_KEY", "").strip()
+    if key := personal_key("openai"):
+        return "openai", key
+    if key := personal_key("gemini"):
+        return "gemini", key
+    return ("openai", key) if (key := os.getenv("OPENAI_API_KEY", "").strip()) else ("", "")
+
+
+def _decode_json(text: str) -> object:
+    return json.loads(text)
+
+
+async def _gemini_document_vision(key: str, image_bytes: bytes, mime_type: str, *, system_prompt: str,
+                                  schema: dict, user_text: str, max_tokens: int) -> object:
+    from google import genai
+    from google.genai import errors, types
+
+    client = genai.Client(api_key=key, http_options=types.HttpOptions(
+        timeout=30_000, retry_options=types.HttpRetryOptions(attempts=1)))
+    contents = [types.Part.from_bytes(data=image_bytes, mime_type=mime_type), user_text]
+    config = {"system_instruction": system_prompt + "\nSchema JSON : " + json.dumps(schema, ensure_ascii=False),
+              "temperature": 0, "max_output_tokens": max_tokens}
+    try:
+        for model in dict.fromkeys((GEMINI_VISION_MODEL, GEMINI_VISION_FALLBACK)):
+            try:
+                parsed, mode = await gemini_structured_json(
+                    client, model=model, schema=schema, decode=_decode_json, contents=contents, config=config,
+                )
+                break
+            except errors.ServerError:
+                if model == GEMINI_VISION_FALLBACK:
+                    raise
+                logger.warning("[HACCP] Gemini %s sature ; modele de secours", model)
+    except errors.APIError as error:
+        logger.error("[HACCP] Echec du fournisseur Vision Gemini (%s)", type(error).__name__)
+        raise VisionServiceError("Le service Vision est indisponible. Reessayez.") from error
+    except ValueError as error:
+        logger.error("[HACCP] Sortie Vision Gemini invalide (%s)", type(error).__name__)
+        raise VisionAnalysisError("Les donnees Vision sont invalides. Reprenez une photo lisible.") from error
+    finally:
+        await client.aio.aclose()
+    if mode != "schema":
+        logger.info("[HACCP] Lecture Gemini obtenue en mode %s", mode)
+    return parsed
 
 
 async def demander_document_vision(
@@ -177,18 +225,22 @@ async def demander_document_vision(
 ) -> object:
     if mime_type not in {"image/jpeg", "image/png", "image/webp"} or not image_bytes:
         raise VisionAnalysisError("Image d'etiquette absente ou format non pris en charge.")
-    key = vision_key()
+    provider, key = vision_provider()
     if not key:
-        logger.error("[HACCP] Cle OpenAI absente")
-        raise VisionConfigurationError("L'analyse Vision n'est pas configuree (cle OpenAI).")
-    encoded = await asyncio.to_thread(lambda: base64.b64encode(image_bytes).decode("ascii"))
+        logger.error("[HACCP] Cle Vision absente")
+        raise VisionConfigurationError("L'analyse Vision n'est pas configuree (cle OpenAI ou Gemini).")
     today = datetime.now(ZoneInfo("Europe/Paris")).date().isoformat()
+    user_text = f"Date de reception en France : {today}. {instruction}"
+    if provider == "gemini":
+        return await _gemini_document_vision(key, image_bytes, mime_type, system_prompt=system_prompt,
+                                             schema=schema, user_text=user_text, max_tokens=max_tokens)
+    encoded = await asyncio.to_thread(lambda: base64.b64encode(image_bytes).decode("ascii"))
     params = {
         "temperature": 0, "max_tokens": max_tokens,
         "messages": [
             {"role": "system", "content": system_prompt + "\nSchema JSON : " + json.dumps(schema, ensure_ascii=False)},
             {"role": "user", "content": [
-                {"type": "text", "text": f"Date de reception en France : {today}. {instruction}"},
+                {"type": "text", "text": user_text},
                 {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}},
             ]},
         ],
