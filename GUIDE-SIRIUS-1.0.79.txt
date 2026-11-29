@@ -1,0 +1,11 @@
+ΣIRIUS 1.0.79 - NOTE DE VERSION
+==============================
+
+Cette version ajoute le Mode Démonstration guidée : un bac à sable sans clé API,
+avec des données d'exemple isolées et supprimées en quittant la démo.
+« Relancer » une lecture photo utilise désormais votre clé API personnelle.
+Les propositions AGORA et le registre HACCP s'exportent en PDF.
+La lecture des étiquettes HACCP peut utiliser votre clé Gemini en secours.
+
+Cette note ne confirme pas à elle seule que les fichiers ont été construits,
+installés, testés ou publiés.
