@@ -3,7 +3,7 @@ import io
 import json
 import uuid
 import zipfile
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+import zapier_integrations
 from account_deletion import PERSONAL_COLLECTIONS
 from local_docstore import LocalDocStore
 from zapier_integrations import HookIn, KeyIn, NoteIn, ZapierIntegrations, hook_url, make_zapier_router, now
@@ -283,8 +284,17 @@ def test_sweeps_paginate_and_late_commits_are_not_lost(setup):
     assert run(service.db.sirius_zapier_deliveries.count_documents({})) == 56
 
 
-def test_rate_limit_and_privacy_collections(setup):
+def test_rate_limit_and_privacy_collections(setup, monkeypatch):
     service, client, key = setup
+    frozen = datetime.now(timezone.utc)
+
+    class FrozenClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return frozen if tz else frozen.replace(tzinfo=None)
+
+    # Le quota repart à chaque minute : sans horloge figée, la 61e requête passe si la minute change.
+    monkeypatch.setattr(zapier_integrations, "datetime", FrozenClock)
     for _ in range(60):
         assert client.get("/api/integrations/zapier/me", headers=headers(key)).status_code == 200
     response = client.get("/api/integrations/zapier/me", headers=headers(key))

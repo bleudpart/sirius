@@ -33,6 +33,8 @@ python -m pytest tests -q
 python -m pytest tests/test_local_docstore.py::test_insert_et_find_one -q
 ```
 
+`backend/tests/conftest.py` leaves out the legacy end-to-end files listed in `LIVE_SERVER_TESTS`: they send HTTP requests to an already running server and read `/app/frontend/.env`. Include them only on purpose with `SIRIUS_LIVE_SERVER_TESTS=1` and `REACT_APP_BACKEND_URL` set.
+
 The GitHub Actions audit runs backend syntax checks and a focused pytest set:
 
 ```sh
