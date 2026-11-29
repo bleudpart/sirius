@@ -15,6 +15,7 @@ import secrets
 import hmac
 import binascii
 import threading
+import sqlite3
 from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -1344,7 +1345,70 @@ async def list_files(request: Request):
     return docs
 
 class FileAnalyzeIn(BaseModel):
-    keys: dict = {}
+    keys: dict = Field(default_factory=dict)
+    module: str = Field(default="voix", pattern="^(finance|ventes|haccp|architecture|osint|voix)$")
+
+
+async def _analyze_document_content(filename: str, content_type: str, data: bytes, keys: dict[str, str]) -> dict:
+    from dataclasses import replace
+
+    from document_ingestor import DocumentIngestionError, ingest_document
+    from provider_access import personal_key
+
+    try:
+        extracted = await asyncio.to_thread(ingest_document, filename, content_type, data)
+    except DocumentIngestionError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+    personal_groq_key = personal_key("groq", keys)
+    if extracted.vision_pages:
+        if not personal_groq_key:
+            raise HTTPException(
+                status_code=403,
+                detail="Ajoutez votre clé Groq personnelle pour lire une image ou un PDF scanné.",
+            )
+        import base64
+
+        page_results = []
+        for _, image_data in extracted.vision_pages:
+            page_results.append(await analyze_upload("image", base64.b64encode(image_data).decode("ascii"), keys=keys))
+        page_text = "\n\n".join(
+            f"## Page {index + 1}\n{result.get('texte', '').strip()}"
+            for index, result in enumerate(page_results)
+            if result.get("texte") and result["texte"] != "Aucun texte visible"
+        )
+        descriptions = [result["description"].strip() for result in page_results if result.get("description")]
+        if not page_text.strip() and not descriptions:
+            raise HTTPException(status_code=422, detail="Aucun texte lisible n'a été extrait du document.")
+        extracted = replace(
+            extracted,
+            extractor="vision-byok",
+            structured_markdown=page_text,
+            metadata={
+                **extracted.metadata,
+                "ocr_pages_processed": len(page_results),
+            },
+        )
+        analysis = {
+            "type": "document",
+            "description": "\n".join(descriptions)[:2000] or "Texte extrait par Vision.",
+            "points": [],
+            "texte": page_text[:1500] or "Aucun texte visible",
+        }
+    elif extracted.structured_markdown.strip() and personal_groq_key:
+        analysis = await analyze_upload("document", extracted.structured_markdown, keys=keys)
+    elif extracted.structured_markdown.strip():
+        analysis = {
+            "type": "document",
+            "description": "Extraction locale terminée. Ajoutez votre clé Groq personnelle pour obtenir un résumé IA.",
+            "points": [],
+            "texte": extracted.structured_markdown[:1500],
+        }
+    else:
+        raise HTTPException(status_code=422, detail="Aucun contenu lisible n'a été extrait du document.")
+
+    analysis["ingestion"] = extracted.as_dict()
+    return analysis
 
 @api_router.post("/files/{file_id}/analyze")
 async def analyze_file(file_id: str, req: FileAnalyzeIn, request: Request):
@@ -1356,23 +1420,13 @@ async def analyze_file(file_id: str, req: FileAnalyzeIn, request: Request):
         data, _ = get_object(record["storage_path"])
     except Exception:
         raise HTTPException(status_code=502, detail="Fichier illisible depuis le stockage")
-    ct = (record.get("content_type") or "").lower()
     try:
-        if ct.startswith("image/"):
-            import base64 as b64mod
-            payload = b64mod.b64encode(data).decode()
-            analyse = await analyze_upload("image", payload, keys=req.keys or {})
-        elif ct == "application/pdf":
-            from pypdf import PdfReader
-            from io import BytesIO
-            texte = "\n".join((p.extract_text() or "") for p in PdfReader(BytesIO(data)).pages[:15])
-            if not texte.strip():
-                raise HTTPException(status_code=422, detail="PDF sans texte extractible (scan image).")
-            analyse = await analyze_upload("document", texte, keys=req.keys or {})
-        elif ct.startswith("text/") or ct in ("application/json",):
-            analyse = await analyze_upload("document", data[:60000].decode("utf-8", errors="replace"), keys=req.keys or {})
-        else:
-            raise HTTPException(status_code=422, detail="Type non analysable (images, PDF et textes uniquement).")
+        analyse = await _analyze_document_content(
+            record.get("original_filename") or "document",
+            record.get("content_type") or "application/octet-stream",
+            data,
+            req.keys,
+        )
     except HTTPException:
         raise
     except ValueError as e:
@@ -1380,8 +1434,31 @@ async def analyze_file(file_id: str, req: FileAnalyzeIn, request: Request):
     except Exception as e:
         logger.error(f"[FILES] Analyse IA échouée: {e}")
         raise HTTPException(status_code=502, detail="L'analyse IA a échoué, réessayez.")
+    occurred_at = record.get("created_at") or datetime.now(timezone.utc).isoformat()
     analyse["at"] = datetime.now(timezone.utc).isoformat()
+    analyse["memory_module"] = req.module
     await db.files.update_one({"id": file_id, **_file_scope(uid)}, {"$set": {"analyse": analyse}})
+    memory_text = (
+        f"Document « {record.get('original_filename') or 'document'} » : "
+        f"{analyse.get('description') or ''}\n{analyse['ingestion']['structured_markdown'][:8_000]}"
+    ).strip()[:10_000]
+    memory_payload = json.dumps({
+        "event_id": f"document:{file_id}",
+        "occurred_at": occurred_at,
+        "source": f"document:{file_id}",
+        "text": memory_text,
+        "entities": [{"kind": "document", "name": record.get("original_filename") or file_id}],
+    }, ensure_ascii=False)
+    try:
+        await tri_cortex_services.memory_event(
+            req.module, f"user:{uid}", uid, f"document:{file_id}", memory_payload,
+        )
+    except (OSError, ValueError, sqlite3.Error) as error:
+        logger.exception("[FILES] Mémoire temporelle du document non confirmée (%s)", type(error).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail="Analyse enregistrée, mais sa mémorisation temporelle a échoué. Réessayez l'analyse.",
+        ) from error
     return {"ok": True, "analyse": analyse}
 
 from fastapi import Form
@@ -1392,8 +1469,10 @@ async def display_analyze(request: Request, file: UploadFile = File(...), keys: 
     await require_user(request, db)
     try:
         keys_d = json.loads(keys or "{}")
-    except Exception:
-        keys_d = {}
+    except json.JSONDecodeError as error:
+        raise HTTPException(status_code=400, detail="Clés d'analyse invalides.") from error
+    if not isinstance(keys_d, dict):
+        raise HTTPException(status_code=422, detail="Les clés d'analyse doivent être un objet JSON.")
     data = await file.read()
     if len(data) > 12 * 1048576:
         raise HTTPException(status_code=413, detail="Fichier trop volumineux pour l'analyse (12 Mo max).")
@@ -1401,20 +1480,7 @@ async def display_analyze(request: Request, file: UploadFile = File(...), keys: 
     ext = file.filename.rsplit(".", 1)[-1].lower() if "." in (file.filename or "") else "bin"
     _validate_upload_content(ext if re.fullmatch(r"[a-z0-9]{1,8}", ext) else "bin", ct, data)
     try:
-        if ct.startswith("image/"):
-            import base64 as b64mod
-            analyse = await analyze_upload("image", b64mod.b64encode(data).decode(), keys=keys_d)
-        elif ct == "application/pdf":
-            from pypdf import PdfReader
-            from io import BytesIO
-            texte = "\n".join((p.extract_text() or "") for p in PdfReader(BytesIO(data)).pages[:15])
-            if not texte.strip():
-                raise HTTPException(status_code=422, detail="PDF sans texte extractible (scan image).")
-            analyse = await analyze_upload("document", texte, keys=keys_d)
-        elif ct.startswith("text/") or ct == "application/json":
-            analyse = await analyze_upload("document", data[:60000].decode("utf-8", errors="replace"), keys=keys_d)
-        else:
-            raise HTTPException(status_code=422, detail="Type non analysable (images, PDF et textes uniquement).")
+        analyse = await _analyze_document_content(file.filename or f"document.{ext}", ct, data, keys_d)
     except HTTPException:
         raise
     except ValueError as e:

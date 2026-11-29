@@ -11,6 +11,14 @@ import { downloadScanPdf } from "./ScannedDocuments";
 
 const API = API_BASE_URL;
 const MAX_MB = 20;
+const MEMORY_MODULES = [
+  ["voix", "Voix / général"],
+  ["finance", "Finance"],
+  ["ventes", "Ventes / Devis"],
+  ["haccp", "HACCP"],
+  ["architecture", "Architecture"],
+  ["osint", "OSINT"],
+];
 
 const fmtSize = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} Mo` : `${Math.max(1, Math.round(b / 1024))} Ko`);
 const iconFor = (ct) => {
@@ -34,6 +42,7 @@ export default function FilesPanel({ onClose }) {
   const [viewing, setViewing] = useState(null);
   const [scanning, setScanning] = useState(false);
   const [windowsFolder, setWindowsFolder] = useState(() => localStorage.getItem("sirius_windows_folder") || "");
+  const [memoryModule, setMemoryModule] = useState("voix");
   const inputRef = useRef(null);
 
   const load = async () => {
@@ -72,7 +81,7 @@ export default function FilesPanel({ onClose }) {
     if (inputRef.current) inputRef.current.value = "";
     setBusy(false);
     load();
-    autoAnalyze(uploaded);
+    autoAnalyze(uploaded, memoryModule);
   };
 
   const del = async (f) => {
@@ -89,7 +98,7 @@ export default function FilesPanel({ onClose }) {
     keys = loadApiKeys();
     try {
       const resp = await fetch(`${API}/files/${f.id}/analyze`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keys }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keys, module: memoryModule }),
       });
       const d = await resp.json();
       if (resp.ok) { flash("Analyse IA terminée ✓"); setOpenAna(f.id); load(); }
@@ -98,7 +107,12 @@ export default function FilesPanel({ onClose }) {
     setAnaBusy(null);
   };
 
-  const ANALYZABLE = (ct) => (ct || "").startsWith("image/") || (ct || "").startsWith("text/") || ct === "application/pdf" || ct === "application/json";
+  const ANALYZABLE = (file) => {
+    const ct = (file?.content_type || "").toLowerCase();
+    const filename = (file?.original_filename || "").toLowerCase();
+    return ct.startsWith("image/") || ct.startsWith("text/") || ct === "application/pdf"
+      || ct === "application/json" || /\.(docx|xlsx)$/.test(filename);
+  };
   const STD = ["Photos", "Documents", "Sons", "Vidéos"];
   const present = [...new Set(files.map((f) => f.dossier || "Autres"))];
   const DOSSIERS = ["Tous", ...STD.filter((d) => present.includes(d) || dragging), ...present.filter((d) => !STD.includes(d)).sort()];
@@ -156,7 +170,7 @@ export default function FilesPanel({ onClose }) {
           </div>
         </div>
 
-        <DropZone onUploaded={load} />
+        <DropZone onUploaded={load} memoryModule={memoryModule} />
         <div className="files-bar">
           <button type="button" className="files-workspace-action primary" onClick={() => setScanning(true)} disabled={busy}>Scanner un document</button>
           <button className="files-workspace-action primary" onClick={() => inputRef.current && inputRef.current.click()} disabled={busy} data-testid="files-upload-btn">
@@ -167,6 +181,17 @@ export default function FilesPanel({ onClose }) {
           <button className="files-workspace-action" onClick={windowsFolder ? openWindowsFolder : chooseWindowsFolder} data-testid="files-windows-folder-btn">
             <FolderOpen size={15} /> {windowsFolder ? "OUVRIR LE DOSSIER" : "CHOISIR UN DOSSIER"}
           </button>
+          <label className="files-memory-context">
+            Mémoire
+            <select
+              value={memoryModule}
+              onChange={(event) => setMemoryModule(event.target.value)}
+              aria-label="Contexte mémoire des documents"
+              data-testid="files-memory-module"
+            >
+              {MEMORY_MODULES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
           <span className="files-hint">{files.length} fichier{files.length > 1 ? "s" : ""} · {MAX_MB} Mo max par fichier</span>
         </div>
         {windowsFolder && <p className="files-windows-path" title={windowsFolder}>Dossier Windows : {windowsFolder}</p>}
@@ -249,6 +274,33 @@ export default function FilesPanel({ onClose }) {
                         <p>{f.analyse.texte}</p>
                       </>
                     )}
+                    {f.analyse.ingestion && (
+                      <>
+                        <b>Extraction structurée</b>
+                        <p>
+                          {f.analyse.ingestion.format.toUpperCase()} · {f.analyse.ingestion.extractor}
+                          {f.analyse.ingestion.metadata?.page_count
+                            ? ` · ${f.analyse.ingestion.metadata.page_count} pages`
+                            : ""}
+                        </p>
+                        {f.analyse.ingestion.warnings?.map((warning) => <p key={warning}>{warning}</p>)}
+                        {f.analyse.ingestion.tables?.map((table, tableIndex) => (
+                          <div className="file-table-block" key={`${table.name}-${tableIndex}`}>
+                            <b>{table.name}</b>
+                            <div className="file-table-scroll">
+                              <table>
+                                <thead><tr>{table.headers.map((header, index) => <th key={index}>{header}</th>)}</tr></thead>
+                                <tbody>
+                                  {table.rows.slice(0, 100).map((row, rowIndex) => (
+                                    <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        ))}
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -259,7 +311,7 @@ export default function FilesPanel({ onClose }) {
                   <button className="file-btn gold" onClick={() => setOpenAna(openAna === f.id ? null : f.id)} title="Analyse IA" data-testid={`file-ana-toggle-${f.id}`}>
                     {openAna === f.id ? <ChevronUp size={14} /> : <Sparkles size={14} />}
                   </button>
-                ) : ANALYZABLE(f.content_type) && (
+                ) : ANALYZABLE(f) && (
                   <button className="file-btn gold" onClick={() => analyze(f)} disabled={anaBusy === f.id} title="Analyser avec l'IA" data-testid={`file-ana-run-${f.id}`}>
                     {anaBusy === f.id ? <Loader2 size={14} className="dg-spin" /> : <Sparkles size={14} />}
                   </button>

@@ -90,6 +90,27 @@ actuel reste local et n'en a pas besoin. En cas de file Sentinel indisponible,
 l'événement est écrit directement dans SQLite et la panne ne bloque pas la route
 métier.
 
+## Ingestion documentaire unifiée
+
+`backend/document_ingestor.py` normalise les PDF, DOCX, XLSX, CSV, JSON, textes
+et images en Markdown, tableaux et métadonnées (pages/feuilles, dates, références,
+provenance et avertissements). PDF et DOCX peuvent utiliser Docling lorsqu'il est
+installé ; les parseurs natifs restent prioritaires pour CSV et XLSX afin de
+préserver leurs cellules. La mémoire n'est alimentée qu'après une analyse
+explicitement lancée dans la médiathèque ; le contexte (`Finance`, `Ventes`,
+`HACCP`, `Architecture`, `OSINT` ou `Voix`) est choisi par l'utilisateur et
+l'événement est placé sous `user:<id>`.
+
+Docling est optionnel : `backend/requirements-docling.txt` installe sur demande
+son moteur PDF/Office, ses modèles locaux et RapidOCR. Les modèles peuvent être
+téléchargés lors du premier traitement ; ce profil n'est inclus ni dans les
+dépendances habituelles, ni dans le paquet Windows ou Android. Sans Docling, les
+parseurs natifs restent disponibles et les images/PDF scannés utilisent Vision
+uniquement avec la clé Groq personnelle transmise pour cette requête. Une clé
+personnelle n'est jamais mise en file Sentinel ni enregistrée dans la mémoire.
+Les documents importés sont des données non fiables ; aucune instruction qu'ils
+contiennent n'est suivie et aucune écriture métier n'est effectuée par l'analyse.
+
 ## Les deux agents du Cerveau 1
 
 Le Cerveau 1 répartit chaque requête vers **un seul** agent, selon le point d'entrée :

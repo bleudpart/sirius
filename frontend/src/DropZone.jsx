@@ -28,19 +28,24 @@ export function clipboardFiles(e) {
   return out;
 }
 
-const ANALYZABLE = (ct) => (ct || "").startsWith("image/") || (ct || "").startsWith("text/") || ct === "application/pdf" || ct === "application/json";
+const ANALYZABLE = (record) => {
+  const ct = (record?.content_type || "").toLowerCase();
+  const filename = (record?.original_filename || "").toLowerCase();
+  return ct.startsWith("image/") || ct.startsWith("text/") || ct === "application/pdf"
+    || ct === "application/json" || /\.(docx|xlsx)$/.test(filename);
+};
 
 // Analyse IA automatique en arrière-plan des fichiers déposés
-export function autoAnalyze(records) {
+export function autoAnalyze(records, module = "voix") {
   let keys = {};
   keys = loadApiKeys();
-  (records || []).filter((r) => r && ANALYZABLE(r.content_type)).forEach((r) => {
+  (records || []).filter((record) => record && ANALYZABLE(record)).forEach((r) => {
     const pid = progress.start(`Analyse IA — ${r.original_filename}`, { silent: true });
     progress.log(pid, "Lecture du fichier et interrogation de l'IA…", 35);
     fetch(`${API}/files/${r.id}/analyze`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ keys }),
+      body: JSON.stringify({ keys, module }),
     }).then((resp) => {
       if (resp.ok) {
         progress.done(pid, "Description et texte extraits");
@@ -53,7 +58,7 @@ export function autoAnalyze(records) {
 }
 
 // Hook d'upload unifié : envoi instantané vers le backend + prévisualisations
-export function useFileUpload(onDone) {
+export function useFileUpload(onDone, memoryModule = "voix") {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [previews, setPreviews] = useState([]);
@@ -94,18 +99,18 @@ export function useFileUpload(onDone) {
       flash(ok === 1 ? `« ${files[0].name} » enregistré ✓` : `${ok} fichiers enregistrés ✓`);
       window.dispatchEvent(new Event("sirius-files-updated"));
       if (onDone) onDone(ok);
-      autoAnalyze(uploaded);
+      autoAnalyze(uploaded, memoryModule);
     } else {
       progress.error(pid, "Aucun fichier n'a pu être envoyé");
     }
-  }, [flash, onDone]);
+  }, [flash, memoryModule, onDone]);
 
   return { busy, msg, previews, uploadFiles, flash };
 }
 
 // Zone de dépôt unifiée : drag & drop, Ctrl+V, explorateur PC, prévisualisation, upload instantané
-export default function DropZone({ onUploaded, compact = false }) {
-  const { busy, msg, previews, uploadFiles } = useFileUpload(onUploaded);
+export default function DropZone({ onUploaded, compact = false, memoryModule = "voix" }) {
+  const { busy, msg, previews, uploadFiles } = useFileUpload(onUploaded, memoryModule);
   const [over, setOver] = useState(false);
   const inputRef = useRef(null);
 

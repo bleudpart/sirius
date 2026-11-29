@@ -76,6 +76,9 @@ hiddenimports = []
 for package in ("media", "productivite", "providers", "routers", "routes"):
     hiddenimports.extend(collect_submodules(package))
 hiddenimports.extend(collect_submodules("fal_client"))
+hiddenimports.extend(collect_submodules("pypdfium2"))
+hiddenimports.extend(collect_submodules("pypdfium2_raw"))
+pypdfium_datas = collect_data_files("pypdfium2_raw")
 # Embeddings locaux : fastembed est importé paresseusement (fonction), on force sa collecte.
 hiddenimports.extend(collect_submodules("fastembed"))
 # PLANS# : export DXF (import paresseux dans floorplan.py).
@@ -117,6 +120,7 @@ datas = [
     for path in sorted(frontend_build.rglob("*"))
     if path.is_file() and path.suffix != ".map"
 ]
+datas.extend(pypdfium_datas)
 if sys.platform == "win32":
     datas.extend([
         (str(voice_model), "voice-runtime/model"),
@@ -161,10 +165,15 @@ analysis = Analysis(
         "av",
         "black",
         "cv2",
+        "docling",
+        "docling_core",
+        "docling_ibm_models",
+        "docling_parse",
         "flake8",
         "matplotlib",
         "mypy",
         "pandas",
+        "rapidocr",
         "pygame",
         "pytest",
         # cffi references these in a never-called static-analysis workaround.

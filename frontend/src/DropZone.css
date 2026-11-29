@@ -91,6 +91,17 @@
 }
 .files-search-clear:hover { color: #f2d99a; border-color: var(--gold-soft, rgba(216,184,117,0.55)); }
 
+.files-memory-context {
+  display: inline-flex; align-items: center; gap: 7px;
+  color: rgba(255, 255, 255, 0.72); font-size: 10px;
+}
+.files-memory-context select {
+  padding: 6px 9px; border-radius: 7px;
+  color: #ffffff; background: rgba(0, 30, 45, 0.8);
+  border: 1px solid rgba(145, 230, 242, 0.3);
+}
+.files-memory-context option { color: #ffffff; background: #102430; }
+
 /* Analyse IA d'un fichier */
 .file-btn.gold { color: var(--gold, #d8b875); border-color: var(--gold-dim, rgba(216,184,117,0.3)); }
 .file-btn.gold:hover { color: var(--gold-light, #f2d99a); border-color: var(--gold-soft, rgba(216,184,117,0.55)); }
@@ -107,6 +118,11 @@
 }
 .file-analyse b:first-child { margin-top: 0; }
 .file-analyse p { margin: 0; font-size: 11.5px; line-height: 1.5; color: #ffffff; white-space: pre-wrap; }
+.file-table-block { margin-top: 8px; }
+.file-table-scroll { max-width: 100%; overflow: auto; }
+.file-table-scroll table { border-collapse: collapse; font-size: 10px; white-space: nowrap; }
+.file-table-scroll th, .file-table-scroll td { border: 1px solid rgba(145, 230, 242, 0.22); padding: 3px 6px; text-align: left; }
+.file-table-scroll th { color: var(--gold-light, #f2d99a); }
 
 /* Superposition globale de dépôt (toutes fenêtres) */
 .gdrop-overlay {

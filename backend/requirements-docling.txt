@@ -1,0 +1,2 @@
+# Optional local Docling profile; installs model and OCR dependencies only when requested.
+docling-slim[format-pdf,format-office,models-local,feat-ocr-rapidocr]==2.154.0
