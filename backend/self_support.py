@@ -80,12 +80,13 @@ HELP_SHEETS = [
     {
         "id": "cles-api",
         "title": "Clés API",
-        "keywords": ["cle", "cles", "api", "cerebras", "groq", "kimi", "serpapi", "token", "jeton",
+        "keywords": ["cle", "cles", "api", "cerebras", "groq", "kimi", "serpapi", "openai", "token", "jeton",
                      "statut des cles", "manquante"],
         "screens": ["keys", "setup-tab-cles", "setup-panel-cles", "setup-panel-keys"],
         "steps": [
             "Ajouter une clé : Réglages, onglet « CLÉS API ET SERVICES ». Coller la clé, « TESTER », puis « ENREGISTRER ».",
             "Les clés principales sont Cerebras et Groq ; les autres sont facultatives.",
+            "La clé OpenAI facultative sert à lire les étiquettes et factures HACCP en photo.",
             "Le bouton « OBTENIR MES CLÉS API — GUIDE COMPLET PAS À PAS » explique où les créer.",
             "Vérifier : Modules, « Statut des clés API » ; chaque clé est « CONFIGURÉE » ou « MANQUANTE ».",
             "Test en échec : recopier la clé sans espace avant ni après, puis « TESTER » à nouveau.",
@@ -175,6 +176,7 @@ HELP_SHEETS = [
 ]
 
 _SHEETS_BY_ID = {sheet["id"]: sheet for sheet in HELP_SHEETS}
+HELP_SHEET_IDS = frozenset(_SHEETS_BY_ID)
 
 
 def _norm(text) -> str:
@@ -280,17 +282,39 @@ def _previous_help_text(history):
     return None
 
 
-def prompt_section(text, environment=None, history=None) -> str:
-    """Section à ajouter au prompt système pour une demande d'aide, sinon chaîne vide."""
+def _support_context(text, environment=None, history=None):
+    """Fiches d'aide retenues pour cette réplique et écran nettoyé ; ([], écran) hors auto-support."""
     environment = environment or {}
     screen = sanitize_screen(environment.get("screen"))
     norm = _norm(text)
     if is_help_request(text):
-        sheet_ids = select_sheets(text, screen)
-    elif len(norm.split()) <= 6 and _CONTINUE.search(norm) and _previous_help_text(history):
-        sheet_ids = select_sheets(_previous_help_text(history), screen)
-    else:
-        return ""
+        return select_sheets(text, screen), screen
+    if len(norm.split()) <= 6 and _CONTINUE.search(norm) and _previous_help_text(history):
+        return select_sheets(_previous_help_text(history), screen), screen
+    return [], screen
+
+
+def support_action(text, reply, environment=None, history=None):
+    """Action d'auto-support validée (SupportVoiceAction) ou None : jamais bloquant pour la réponse."""
+    from schemas.brain_schemas import MAX_SPOKEN_SENTENCES, SupportVoiceAction, sentences
+
+    sheet_ids, screen = _support_context(text, environment, history)
+    parts = sentences(reply)
+    if not sheet_ids or not parts:
+        return None
+    say = " ".join(parts[:MAX_SPOKEN_SENTENCES])
+    try:
+        return SupportVoiceAction(
+            sheet_id=sheet_ids[0], say=say, window_id=screen.get("window_id"),
+            awaiting_confirmation=say.rstrip().endswith("?"), trimmed=len(parts) > MAX_SPOKEN_SENTENCES,
+        ).model_dump()
+    except ValueError:
+        return None
+
+
+def prompt_section(text, environment=None, history=None) -> str:
+    """Section à ajouter au prompt système pour une demande d'aide, sinon chaîne vide."""
+    sheet_ids, screen = _support_context(text, environment, history)
     if not sheet_ids:
         return ""
 

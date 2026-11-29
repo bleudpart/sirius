@@ -5,7 +5,7 @@ import { Download, LogIn, LogOut, Trash2, User, Save } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { BACKEND_BASE_URL, resolveBackendUrl } from "@/lib/api";
 import { CoreRings, ReactorCore } from "@/components/ReactorVisuals";
-import { lockApiKeys, setKeyAccount } from "@/apiKeyStorage";
+import { lockApiKeys, personalVisionHeaders, setKeyAccount } from "@/apiKeyStorage";
 import { isNativeSession, nativeSessionHeaders, setNativeRefreshToken, setSessionToken } from "@/lib/sessionToken";
 import AccessLock, { accessLabel, fetchAccessStatus } from "@/AccessLock";
 
@@ -83,6 +83,18 @@ if (!window[SIRIUS_FETCH_PATCH_FLAG]) {
       if (isBackendRequest) requestOptions.headers = options.headers;
       applyAccessToken();
       applyNativeSession();
+      applyVisionKey();
+    };
+    const applyVisionKey = () => {
+      const visionHeaders = isBackendRequest ? personalVisionHeaders(resolvedUrl.slice(BACKEND_URL_PREFIX.length)) : {};
+      if (!Object.keys(visionHeaders).length) return;
+      const headers = new Headers(
+        requestOptions.headers || (resolvedInput instanceof Request ? resolvedInput.headers : undefined)
+      );
+      Object.entries(visionHeaders).forEach(([name, value]) => {
+        if (!headers.has(name)) headers.set(name, value);
+      });
+      requestOptions.headers = headers;
     };
     const applyAccessToken = () => {
       if (!isBackendRequest || !siriusAccessToken) return;

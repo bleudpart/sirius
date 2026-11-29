@@ -38,6 +38,7 @@ const KEY_META = {
   alphavantage: { service: "alphavantage", label: "Clé Alpha Vantage", tag: "bourse ORACLE", url: "https://www.alphavantage.co/support/#api-key", ph: "...", note: "Cotations boursières réelles (25 req/jour)." },
   google_tts: { service: "google_tts", label: "Clé Google TTS", tag: "lecture vocale cloud · optionnelle", url: "https://console.cloud.google.com/apis/credentials", ph: "...", note: "La lecture locale de l'appareil reste possible sans cette clé." },
   gemini_tts: { service: "gemini_tts", label: "Clé Gemini TTS", tag: "lecture vocale Gemini · optionnelle", url: "https://aistudio.google.com/api-keys", ph: "...", note: "Service facultatif, soumis à la tarification de votre fournisseur." },
+  openai: { service: "openai", label: "Clé OpenAI", tag: "lecture photo HACCP · optionnelle", url: "https://platform.openai.com/api-keys", ph: "sk-...", note: "Lit les étiquettes et factures HACCP en photo avec votre propre compte. Sans cette clé, la lecture utilise le service du serveur s'il est configuré." },
 };
 const KEY_GUIDE = {
   cerebras: [
@@ -78,6 +79,10 @@ const KEY_GUIDE = {
   gemini_tts: [
     "Connectez-vous à Google AI Studio et ouvrez la page API Keys.",
     "Créez une clé dans le projet approprié, puis copiez-la. Vérifiez l'accès aux modèles vocaux, les quotas et la facturation : une clé valide ne garantit pas cet accès.",
+  ],
+  openai: [
+    "Connectez-vous à la plateforme OpenAI et vérifiez la facturation et les limites de votre projet.",
+    "Dans API keys, créez une clé nommée « Mon ΣIRIUS », puis copiez-la. Elle n'est envoyée qu'aux lectures photo HACCP.",
   ],
 };
 
@@ -125,6 +130,7 @@ export default function SiriusSetup({ initialProfile, initialKeys, initialTab = 
     alphavantage: (initialKeys && initialKeys.alphavantage) || "",
     google_tts: (initialKeys && initialKeys.google_tts) || "",
     gemini_tts: (initialKeys && initialKeys.gemini_tts) || "",
+    openai: (initialKeys && initialKeys.openai) || "",
   });
   const setP = (k) => (e) => setProfile((p) => ({ ...p, [k]: e.target.value }));
   const setK = (k) => (e) => { setKeys((s) => ({ ...s, [k]: e.target.value })); setKeyStatus((st) => ({ ...st, [k]: null })); };

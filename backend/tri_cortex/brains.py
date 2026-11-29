@@ -6,6 +6,7 @@ from decimal import Decimal, localcontext
 from typing import TypeVar
 
 from kpi_engine import ratio
+from schemas.brain_schemas import HaccpExtraction, MarginAlert
 from schemas.finance import FINANCE_CONTEXT, HUNDRED, ZERO, money
 from schemas.haccp import EtiquetteVisionOutput
 from services.haccp_vision import verifier_reception
@@ -85,6 +86,7 @@ class Brain2DeepReasoning:
             issues.append("Fournisseur commercial, prix, affectation et TVA deductible a confirmer ; aucune ecriture.")
         return result.model_copy(update={
             "document": document, "field_confidence": scores, "issues": list(dict.fromkeys(issues)),
+            "haccp": HaccpExtraction.from_label(document) if isinstance(document, EtiquetteVisionOutput) else None,
         })
 
     @staticmethod
@@ -117,6 +119,10 @@ class Brain2DeepReasoning:
     async def audit_prices(self, context: TaskContext, values: PriceAuditInput, task_id: str) -> PriceAuditResult:
         self.telemetry.flow(context.scope, "margin_audit", "brain_2", task_id)
         return await self.run(context.scope, "calcul_marges", lambda: run_io(self._prices, values))
+
+    @staticmethod
+    def margin_alert(report: PriceAuditResult) -> MarginAlert:
+        return MarginAlert.from_audit(report)
 
     @staticmethod
     def _prices(values: PriceAuditInput) -> PriceAuditResult:

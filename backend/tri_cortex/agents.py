@@ -1,7 +1,9 @@
 """Les quatre satellites du Cerveau 3 ; les regles metier restent dans le Cerveau 2."""
 from collections.abc import Awaitable, Callable
 
+from provider_access import bind_keys
 from tri_cortex.brains import Brain1FastStream, Brain2DeepReasoning
+from tri_cortex.credentials import EphemeralKeys
 from tri_cortex.runtime import Authorize, BaseSubAgent
 from tri_cortex.schemas import (
     AgentId, ArchiveInput, FinancialInput, Job, JsonObject, MemoryInput, PriceInput, PurgeInput, SanitaryInput,
@@ -14,14 +16,18 @@ from tri_cortex.telemetry import Telemetry
 class SubagentVision(BaseSubAgent):
     def __init__(self, store: OfflineStore, telemetry: Telemetry, authorize: Authorize,
                  reader: Callable[[bytes, str, str], Awaitable[VisionResult]],
-                 brain1: Brain1FastStream, brain2: Brain2DeepReasoning, *, retry_delay: float = 10):
+                 brain1: Brain1FastStream, brain2: Brain2DeepReasoning, *, retry_delay: float = 10,
+                 keys: EphemeralKeys | None = None):
         super().__init__("vision", store, telemetry, authorize, retry_delay=retry_delay)
         self.reader, self.brain1, self.brain2 = reader, brain1, brain2
+        self.keys = keys or EphemeralKeys()
 
     async def process(self, job: Job) -> JsonObject:
         if not isinstance(job.input, VisionInput):
             raise ValueError("Tache incompatible avec Vision.")
         content = await run_io(self.store.image, job.context.scope, job.input.image_digest, job.input.mime_type)
+        # Chaque tache tourne dans sa propre copie de contexte : la cle reste limitee a ce job.
+        bind_keys(self.keys.peek(job.context.scope, job.input.image_digest))
         extracted = await self.reader(content, job.input.mime_type, job.input.kind)
         validated = await self.brain2.validate_vision(job.context, extracted, job.id)
         return await self.brain1.publish(job.context, job.id, validated.model_dump(mode="json"))
@@ -52,6 +58,7 @@ class SubagentMarginAudit(BaseSubAgent):
         if isinstance(job.input, PriceInput):
             report = await self.brain2.audit_prices(job.context, job.input.values, job.id)
             result = report.model_dump(mode="json")
+            result["margin_alert"] = self.brain2.margin_alert(report).model_dump(mode="json")
         elif isinstance(job.input, FinancialInput):
             self.telemetry.flow(job.context.scope, "margin_audit", "brain_2", job.id)
             result = await self.brain2.run(job.context.scope, "analyse_financiere", lambda: self.handler(job))

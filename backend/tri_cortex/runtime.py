@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 
 from tri_cortex.brain1_agents import HERMES, IRIS, Brain1Agent
 from tri_cortex.brains import Brain1FastStream, Brain2DeepReasoning
+from tri_cortex.credentials import EphemeralKeys
 from tri_cortex.schemas import (
     AGENT_IDS, BRAIN1_AGENT_IDS, TASK_AGENTS, AgentId, CortexError, Job, JsonObject, QueueUnavailable,
     RetryableTaskError, TaskContext, TaskFailed, TaskInput, TaskPending, VisionInput, VisionResult,
@@ -292,9 +293,11 @@ class TriCortexOrchestrator:
         self.hermes = Brain1Agent(HERMES, self.telemetry)
         self.iris = Brain1Agent(IRIS, self.telemetry)
         options = {"retry_delay": retry_delay}
+        self.vision_keys = EphemeralKeys()
         archivist = SubagentArchivist(store, self.telemetry, authorize, archive_handler, **options)
         self.brain3 = Brain3SentinelMaster(store, self.telemetry, [
-            SubagentVision(store, self.telemetry, authorize, vision_reader, self.brain1, self.brain2, **options),
+            SubagentVision(store, self.telemetry, authorize, vision_reader, self.brain1, self.brain2,
+                           keys=self.vision_keys, **options),
             SubagentSanitaryGuard(store, self.telemetry, authorize, sanitary_reader, **options),
             SubagentMarginAudit(store, self.telemetry, authorize, financial_handler, self.brain1, self.brain2, **options),
             archivist,
@@ -326,5 +329,9 @@ class TriCortexOrchestrator:
         if not self.brain3.active:
             raise QueueUnavailable("Sentinel est arrete ; aucune image mise en file.")
         digest = await run_io(self.store.put_image, context.scope, content, mime_type)
+        from provider_access import personal_key
+
+        openai_key = personal_key("openai")
+        self.vision_keys.put(context.scope, digest, {"openai": openai_key} if openai_key else {})
         payload = VisionInput(kind=kind, image_digest=digest, mime_type=mime_type)
         return await self.brain3.submit(context, payload, request_key)

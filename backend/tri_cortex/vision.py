@@ -8,7 +8,9 @@ from services.haccp_vision import (
     SYSTEM_PROMPT, VisionAnalysisError, VisionConfigurationError, VisionServiceError,
     demander_document_vision, valider_lecture_vision,
 )
-from tri_cortex.schemas import InvoiceDocument, RetryableTaskError, TaskFailed, VisionResult, confidence_paths
+from tri_cortex.schemas import (
+    InvoiceDocument, RetryableTaskError, TaskFailed, VisionResult, confidence_paths, vision_model_schema,
+)
 from tri_cortex.store import run_io
 
 logger = logging.getLogger(__name__)
@@ -34,6 +36,9 @@ La lecture ne cree aucune ecriture comptable et ne confirme aucun rapprochement.
 
 
 def _parse(parsed: object, kind: str) -> VisionResult:
+    if isinstance(parsed, dict):
+        # Le resume HACCP est calcule par le Cerveau 2, jamais repris d'un modele.
+        parsed = {key: value for key, value in parsed.items() if key != "haccp"}
     if not isinstance(parsed, dict) or set(parsed) - set(VisionResult.model_fields):
         raise TaskFailed("Enveloppe Vision absente ou contenant des champs non autorises.")
     wanted = "label" if kind == "vision_label" else "invoice"
@@ -73,7 +78,7 @@ async def read_vision(image: bytes, mime_type: str, kind: str) -> VisionResult:
     prompt = (SYSTEM_PROMPT if kind == "vision_label" else INVOICE_PROMPT) + CONFIDENCE_PROMPT
     try:
         parsed = await demander_document_vision(
-            image, mime_type, system_prompt=prompt, schema=VisionResult.model_json_schema(),
+            image, mime_type, system_prompt=prompt, schema=vision_model_schema(),
             instruction="Lis l'etiquette (kind=label)." if kind == "vision_label" else "Lis la facture (kind=invoice).",
             max_tokens=3000 if kind == "vision_label" else 6000,
         )

@@ -81,6 +81,7 @@ def mock_openai(monkeypatch, content, finish="stop", error=None):
     context = AsyncMock()
     context.__aenter__.return_value = client
     factory = lambda **kwargs: context
+    create.ctx = context
     monkeypatch.setattr(vision, "AsyncOpenAI", factory)
     monkeypatch.setenv("OPENAI_API_KEY", "test-not-a-real-key")
     return create
@@ -92,8 +93,38 @@ def test_vision_uses_requested_model_and_json_and_corrects_expired_dlc(monkeypat
     assert result.conforme_reception is False
     args = create.call_args.kwargs
     assert args["model"] == "gpt-4o-mini"
-    assert args["response_format"] == {"type": "json_object"}
+    assert args["response_format"]["type"] == "json_schema"
+    assert args["response_format"]["json_schema"]["strict"] is False
     assert args["messages"][1]["content"][1]["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+def test_vision_falls_back_to_json_object_when_schema_mode_is_refused(monkeypatch):
+    from openai import BadRequestError
+
+    vision_ok = SimpleNamespace(choices=[SimpleNamespace(
+        finish_reason="stop", message=SimpleNamespace(content=extracted().model_dump_json()))])
+    refused = BadRequestError("response_format json_schema non pris en charge",
+                              response=httpx.Response(400, request=httpx.Request("POST", "https://example.test")),
+                              body=None)
+    create = mock_openai(monkeypatch, None)
+    create.side_effect = [refused, vision_ok]
+    monkeypatch.setattr("structured_output._UNSUPPORTED", set())
+    assert asyncio.run(vision.analyser_etiquette_vision(b"image", "image/png")).nom_produit
+    assert [call.kwargs["response_format"]["type"] for call in create.call_args_list] == ["json_schema", "json_object"]
+
+
+def test_personal_openai_key_wins_over_server_key(monkeypatch):
+    from provider_access import bind_keys
+
+    keys = []
+    create = mock_openai(monkeypatch, extracted().model_dump_json())
+    monkeypatch.setattr(vision, "AsyncOpenAI", lambda **kwargs: keys.append(kwargs["api_key"]) or create.ctx)
+    bind_keys({"openai": "sk-personal-test-key-000000"})
+    try:
+        asyncio.run(vision.analyser_etiquette_vision(b"image", "image/png"))
+    finally:
+        bind_keys({})
+    assert keys == ["sk-personal-test-key-000000"]
 
 
 @pytest.mark.parametrize("content,finish", [

@@ -12,8 +12,10 @@ from openai import APIError, AsyncOpenAI
 from pydantic import ValidationError
 
 from schemas.haccp import Allergene, EtiquetteVisionOutput, OriginesProduit
+from structured_output import JSON_OBJECT, structured_completion
 
 logger = logging.getLogger(__name__)
+VISION_MODEL = "gpt-4o-mini"
 
 
 class VisionConfigurationError(RuntimeError):
@@ -148,37 +150,7 @@ def verifier_reception(result: EtiquetteVisionOutput) -> EtiquetteVisionOutput:
     return result.model_copy(update={"conforme_reception": False, "commentaire_anomalie": comment[:500]})
 
 
-async def demander_document_vision(
-    image_bytes: bytes, mime_type: str, *, system_prompt: str, schema: dict,
-    instruction: str = "Lis cette etiquette.", max_tokens: int = 3000,
-) -> object:
-    if mime_type not in {"image/jpeg", "image/png", "image/webp"} or not image_bytes:
-        raise VisionAnalysisError("Image d'etiquette absente ou format non pris en charge.")
-    key = os.getenv("OPENAI_API_KEY", "").strip()
-    if not key:
-        logger.error("[HACCP] OPENAI_API_KEY absente")
-        raise VisionConfigurationError("L'analyse Vision n'est pas configuree (OPENAI_API_KEY).")
-    encoded = await asyncio.to_thread(lambda: base64.b64encode(image_bytes).decode("ascii"))
-    today = datetime.now(ZoneInfo("Europe/Paris")).date().isoformat()
-    try:
-        async with AsyncOpenAI(api_key=key, timeout=30.0, max_retries=0) as client:
-            response = await client.chat.completions.create(
-                model="gpt-4o-mini",
-                response_format={"type": "json_object"},
-                temperature=0,
-                max_tokens=max_tokens,
-                messages=[
-                    {"role": "system", "content": system_prompt + "\nSchema JSON : "
-                     + json.dumps(schema, ensure_ascii=False)},
-                    {"role": "user", "content": [
-                        {"type": "text", "text": f"Date de reception en France : {today}. {instruction}"},
-                        {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}},
-                    ]},
-                ],
-            )
-    except APIError as error:
-        logger.error("[HACCP] Echec du fournisseur Vision (%s)", type(error).__name__)
-        raise VisionServiceError("Le service Vision est indisponible. Reessayez.") from error
+def _decode(response) -> object:
     if not response.choices or response.choices[0].finish_reason != "stop":
         logger.error("[HACCP] Reponse Vision absente ou incomplete")
         raise VisionAnalysisError("L'analyse de l'etiquette est incomplete. Reprenez la photo.")
@@ -186,11 +158,55 @@ async def demander_document_vision(
     try:
         if not content:
             raise ValueError("Reponse vide")
-        parsed = json.loads(content)
-    except (ValueError, ValidationError) as error:
+        return json.loads(content)
+    except ValueError as error:
         logger.error("[HACCP] Sortie Vision invalide (%s)", type(error).__name__)
         raise VisionAnalysisError("Les donnees Vision sont invalides. Reprenez une photo lisible.") from error
-    return parsed
+
+
+def vision_key() -> str:
+    """Cle OpenAI personnelle (BYOK) en priorite, sinon la cle du serveur."""
+    from provider_access import personal_key
+
+    return personal_key("openai") or os.getenv("OPENAI_API_KEY", "").strip()
+
+
+async def demander_document_vision(
+    image_bytes: bytes, mime_type: str, *, system_prompt: str, schema: dict,
+    instruction: str = "Lis cette etiquette.", max_tokens: int = 3000,
+) -> object:
+    if mime_type not in {"image/jpeg", "image/png", "image/webp"} or not image_bytes:
+        raise VisionAnalysisError("Image d'etiquette absente ou format non pris en charge.")
+    key = vision_key()
+    if not key:
+        logger.error("[HACCP] Cle OpenAI absente")
+        raise VisionConfigurationError("L'analyse Vision n'est pas configuree (cle OpenAI).")
+    encoded = await asyncio.to_thread(lambda: base64.b64encode(image_bytes).decode("ascii"))
+    today = datetime.now(ZoneInfo("Europe/Paris")).date().isoformat()
+    params = {
+        "temperature": 0, "max_tokens": max_tokens,
+        "messages": [
+            {"role": "system", "content": system_prompt + "\nSchema JSON : " + json.dumps(schema, ensure_ascii=False)},
+            {"role": "user", "content": [
+                {"type": "text", "text": f"Date de reception en France : {today}. {instruction}"},
+                {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}},
+            ]},
+        ],
+    }
+    try:
+        async with AsyncOpenAI(api_key=key, timeout=30.0, max_retries=0) as client:
+            response, native = await structured_completion(client, model=VISION_MODEL, schema=schema, **params)
+            try:
+                return _decode(response)
+            except VisionAnalysisError:
+                if not native or response.choices and response.choices[0].finish_reason == "length":
+                    raise
+                logger.warning("[HACCP] Sortie native illisible ; une reprise en json_object")
+                retry = await client.chat.completions.create(model=VISION_MODEL, response_format=JSON_OBJECT, **params)
+    except APIError as error:
+        logger.error("[HACCP] Echec du fournisseur Vision (%s)", type(error).__name__)
+        raise VisionServiceError("Le service Vision est indisponible. Reessayez.") from error
+    return _decode(retry)
 
 
 async def analyser_etiquette_vision(image_bytes: bytes, mime_type: str) -> EtiquetteVisionOutput:

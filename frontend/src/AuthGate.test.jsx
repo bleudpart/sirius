@@ -121,3 +121,25 @@ test("private portal requests omit the ΣIRIUS session and never bootstrap it on
     else window.__siriusApiFetchPatched = originalFlag;
   }
 });
+
+test("the personal OpenAI key is sent only to the photo-reading routes", async () => {
+  const originalFetch = window.fetch;
+  const originalFlag = window.__siriusApiFetchPatched;
+  const nativeFetch = jest.fn().mockResolvedValue({ ok: true, status: 200 });
+  window.fetch = nativeFetch;
+  delete window.__siriusApiFetchPatched;
+  try {
+    jest.isolateModules(() => {
+      require("./AuthGate");
+      require("./apiKeyStorage").saveApiKeys({ openai: "sk-personal-openai" });
+    });
+    await window.fetch("http://127.0.0.1:8001/api/haccp/etiquettes/scan", { method: "POST" });
+    await window.fetch("http://127.0.0.1:8001/api/chat", { method: "POST" });
+    expect(new Headers(nativeFetch.mock.calls[0][1].headers).get("X-Sirius-OpenAI-Key")).toBe("sk-personal-openai");
+    expect(new Headers(nativeFetch.mock.calls[1][1].headers).get("X-Sirius-OpenAI-Key")).toBeNull();
+  } finally {
+    window.fetch = originalFetch;
+    if (originalFlag === undefined) delete window.__siriusApiFetchPatched;
+    else window.__siriusApiFetchPatched = originalFlag;
+  }
+});

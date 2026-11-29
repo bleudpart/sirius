@@ -1418,7 +1418,7 @@ def test_intent_uses_personal_groq_and_never_owner_or_quota_with_personal_vault(
             created.append(self.key)
             if self.key == "bad-personal":
                 raise RuntimeError("refusé")
-            message = type("M", (), {"content": '{"action": "open_app", "app": "edge"}'})
+            message = type("M", (), {"content": '{"action": "open_module", "target": "dev"}'})
             return type("R", (), {"choices": [type("C", (), {"message": message})]})
 
     class FakeClient:
@@ -1430,7 +1430,7 @@ def test_intent_uses_personal_groq_and_never_owner_or_quota_with_personal_vault(
     text = "ouvre le navigateur web stp"
     # Expired: personal key used, invalid personal key falls back to the local parser only.
     ok = client.post("/api/intent", json={"text": text, "keys": {"groq_key": "good-personal"}})
-    assert ok.json() == {"action": "open_app", "app": "edge"}
+    assert ok.json() == {"action": "open_module", "target": "dev"}
     bad = client.post("/api/intent", json={"text": text, "keys": {"groq_key": "bad-personal", "x": None}})
     assert bad.status_code == 200 and bad.json() == {"action": "general", "query": text}
     assert client.post("/api/intent", json={"text": text}).json() == {"action": "general", "query": text}
@@ -1439,12 +1439,12 @@ def test_intent_uses_personal_groq_and_never_owner_or_quota_with_personal_vault(
     asyncio.run(server.db.users.update_one({"user_id": user["user_id"]}, {"$set": {"trial_started_at": access.utc_now()}}))
     created.clear()
     partial = {"k3": "personal-kimi", "gmaps": "personal-maps"}
-    assert client.post("/api/intent", json={"text": text, "keys": partial}).json()["action"] == "open_app"
+    assert client.post("/api/intent", json={"text": text, "keys": partial}).json()["action"] == "open_module"
     assert created == ["owner-intent-private"]
     assert client.post("/api/intent", json={"text": text, "keys": partial}).status_code == 429
     assert created == ["owner-intent-private"]
     # Own Groq key keeps working past the trial quota and is never replaced by the owner's.
-    assert client.post("/api/intent", json={"text": text, "keys": {**partial, "groq_key": "good-personal"}}).json()["action"] == "open_app"
+    assert client.post("/api/intent", json={"text": text, "keys": {**partial, "groq_key": "good-personal"}}).json()["action"] == "open_module"
     bad = client.post("/api/intent", json={"text": text, "keys": {**partial, "groq_key": "bad-personal"}})
     assert bad.json() == {"action": "general", "query": text}
     assert created[:2] == ["owner-intent-private", "good-personal"]

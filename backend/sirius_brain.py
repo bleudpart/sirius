@@ -16,6 +16,7 @@ from motorsport_results import is_motorsport_question, motorsport_context
 from sports_results import is_sports_results_question, sports_question, sports_results_context
 from productivite.intent_productivite import parse_productivity_intent
 from provider_access import provider_key, personal_key
+from schemas.brain_schemas import validate_routing
 from haccp_activity import is_haccp_activity_request
 from haccp_closing import is_haccp_closing_request
 
@@ -531,8 +532,11 @@ async def parse_intent(prompt: str):
             )
             content = response.choices[0].message.content
             data = json.loads(content)
-            if isinstance(data, dict):
-                return data
+            # Sortie du modele validee (RoutingDecision) ; invalide -> repli conversationnel.
+            decision = validate_routing(data, prompt)
+            if decision:
+                return decision
+            logging.warning("parse_intent: decision de routage invalide, repli general.")
             break
         except Exception as e:
             last_error = e

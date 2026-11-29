@@ -33,6 +33,7 @@ _ALIASES = {
     "google_tts": ("google_tts",),
     "gemini_tts": ("gemini_tts",),
     "gemini": ("gemini",),
+    "openai": ("openai", "openai_key"),
     "fal": ("fal", "fal_key"),
     "gmaps": ("gmaps", "google_maps", "maps"),
     "alphavantage": ("alphavantage", "alpha_vantage", "alpha"),
@@ -242,6 +243,21 @@ def require_env_key(service, *names, keys=None):
     return require_key(service, owner, keys)
 
 
+VISION_PATHS = ("/api/haccp/etiquettes/scan", "/api/haccp/receptions/documents", "/api/cortex/tri/vision")
+OPENAI_KEY_HEADER = b"x-sirius-openai-key"
+
+
+def _vision_header_key(scope):
+    """Cle OpenAI personnelle des routes Vision multipart, qui n'ont pas de corps JSON pour les cles."""
+    if scope.get("path", "").rstrip("/") not in VISION_PATHS:
+        return {}
+    for name, value in scope.get("headers") or ():
+        if name.lower() == OPENAI_KEY_HEADER:
+            key = value.decode("latin-1").strip()
+            return {"openai": key} if 20 <= len(key) <= 256 and key.isprintable() and " " not in key else {}
+    return {}
+
+
 class ProviderAccessMiddleware:
     """ASGI scope stays alive through SSE iteration and copied async task contexts.
 
@@ -282,7 +298,7 @@ class ProviderAccessMiddleware:
         from starlette.responses import JSONResponse
         path = scope.get("path", "")
         token = bind_user({})
-        key_token = bind_keys({})
+        key_token = bind_keys(_vision_header_key(scope))
         seen_token = _seen_keys.set(())
         denied, owner_uses, block, charged = set(), set(), {}, set()
         denial_token = _denials.set(denied)

@@ -18,6 +18,21 @@ export function personalMarketHeaders() {
   return { "X-Sirius-Alphavantage-Key": key };
 }
 
+// Routes de lecture photo (multipart) : la clé OpenAI personnelle part en en-tête, uniquement vers elles.
+const VISION_PATHS = ["api/haccp/etiquettes/scan", "api/haccp/receptions/documents", "api/cortex/tri/vision"];
+
+export function personalVisionHeaders(path) {
+  const key = loadApiKeys().openai;
+  const clean = String(path || "").split(/[?#]/)[0].replace(/\/$/, "");
+  if (!key || !VISION_PATHS.includes(clean)) return {};
+  try {
+    assertSecureKeyTransport();
+  } catch {
+    return {};
+  }
+  return { "X-Sirius-OpenAI-Key": key };
+}
+
 export function saveApiKeys(keys) {
   if (Object.values(keys || {}).some(Boolean)) assertSecureKeyTransport();
   sessionKeys = { ...(keys || {}) };

@@ -755,6 +755,10 @@ async def _chat_reply(req: ChatRequest, request: Request, user: dict):
                 "memories": [], "popups": [], "action": None, "key_source": k3_source(),
                 "timings": {"brain_ms": brain_ms}}
 
+    support = None if autonomous_action else _support_action(texte, answer, req, history)
+    if support and support["trimmed"]:
+        answer = support["say"]
+
     # Persistance des nouveaux souvenirs dans la base locale (entre les sessions),
     # avec classement automatique en preference / projet / souvenir.
     for m in memories:
@@ -782,9 +786,20 @@ async def _chat_reply(req: ChatRequest, request: Request, user: dict):
         "memories": memories,
         "popups": popups,
         "action": autonomous_action,
+        "support": support,
         "key_source": k3_source(),
         "timings": {"brain_ms": brain_ms}
     }
+
+
+def _support_action(texte, answer, req, history):
+    """Étape d'auto-support validée ; une erreur ne bloque jamais la réponse déjà produite."""
+    try:
+        from self_support import support_action
+        return support_action(texte, answer, req.environment or {}, history)
+    except Exception as error:
+        logger.warning("[AUTO-SUPPORT] Action ignorée (%s)", type(error).__name__)
+        return None
 
 @api_router.post("/chat/stream")
 async def chat_stream(req: ChatRequest, request: Request):
@@ -952,6 +967,7 @@ async def _chat_stream_reply(req: ChatRequest, request: Request, user: dict):
                 "memories": [],
                 "popups": [],
                 "action": autonomous_action,
+                "support": None if autonomous_action else _support_action(texte, answer, req, history),
                 "timings": {"brain_ms": brain_ms},
                 "key_source": k3_source()
             }
@@ -1206,6 +1222,10 @@ async def keys_validate(body: KeyValidateIn, request: Request):
             if s in ("gemini_tts", "gemini"):
                 r = await cx.get("https://generativelanguage.googleapis.com/v1beta/models", headers={"x-goog-api-key": k})
                 return {"ok": r.status_code == 200, "message": "Clé Gemini vérifiée." if r.status_code == 200 else "Clé Gemini refusée."}
+            if s in ("openai", "openai_key"):
+                r = await cx.get("https://api.openai.com/v1/models", headers={"Authorization": f"Bearer {k}"})
+                return {"ok": r.status_code == 200,
+                        "message": "Clé OpenAI valide." if r.status_code == 200 else f"Clé refusée par OpenAI ({r.status_code})."}
             if s in ("openweather", "weather", "owm"):
                 r = await cx.get("https://api.openweathermap.org/data/2.5/weather", params={"q": "Paris", "appid": k})
                 payload = r.json() if r.status_code == 200 else {}

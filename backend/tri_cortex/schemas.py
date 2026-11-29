@@ -5,6 +5,7 @@ from typing import Annotated, Literal, TypeAlias
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StrictBool, model_validator
 
+from schemas.brain_schemas import HaccpExtraction
 from schemas.finance import IsoDate, Money, NonNegativeMoney, Period, Percent, Quantity
 from schemas.haccp import EtiquetteVisionOutput, OriginesProduit, PoidsNet
 
@@ -177,6 +178,8 @@ class VisionResult(Contract):
     confidence_method: Literal["model_self_report_not_calibrated"] = "model_self_report_not_calibrated"
     requires_human_review: Literal[True] = True
     issues: list[str] = Field(default_factory=list)
+    # Calcule par le Cerveau 2 depuis le document valide ; jamais accepte tel quel d'un modele.
+    haccp: HaccpExtraction | None = None
 
     @model_validator(mode="after")
     def compatible_document(self) -> "VisionResult":
@@ -185,7 +188,20 @@ class VisionResult(Contract):
         allowed = confidence_paths(self.document)
         if self.field_confidence.keys() - allowed:
             raise ValueError("Confiance fournie pour un champ inconnu.")
+        if self.haccp is not None and (
+            not isinstance(self.document, EtiquetteVisionOutput)
+            or self.haccp != HaccpExtraction.from_label(self.document)
+        ):
+            raise ValueError("Resume HACCP incoherent avec l'etiquette lue.")
         return self
+
+
+def vision_model_schema() -> JsonObject:
+    """Schema demande au modele Vision, sans les champs reserves au Cerveau 2."""
+    schema = VisionResult.model_json_schema()
+    schema["properties"].pop("haccp", None)
+    schema.get("$defs", {}).pop("HaccpExtraction", None)
+    return schema
 
 
 class PriceAuditResult(Contract):

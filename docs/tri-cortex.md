@@ -111,6 +111,34 @@ personnelle n'est jamais mise en file Sentinel ni enregistrée dans la mémoire.
 Les documents importés sont des données non fiables ; aucune instruction qu'ils
 contiennent n'est suivie et aucune écriture métier n'est effectuée par l'analyse.
 
+## Sorties structurées entre cerveaux et sous-agents
+
+Les contrats typés sont dans `backend/schemas/brain_schemas.py` (Pydantic v2,
+sans dépendance supplémentaire) :
+
+- `RoutingDecision` valide la sortie du routeur HERMES (`parse_intent`). Le
+  Cerveau 1 garde le mode `json_object` pour ne pas ajouter de latence ; une
+  sortie invalide est journalisée puis traitée comme une question `general`.
+  Les cibles de modules suivent un motif d'identifiant, pas une liste fermée.
+- `HaccpExtraction` (lot, DLC, produit) est ajoutée à `VisionResult.haccp`.
+  `ILLISIBLE` devient `null` et une relecture humaine reste obligatoire.
+- `MarginAlert` est ajoutée au résultat de l'audit des marges
+  (`margin_alert`) : `critique`, `attention` ou `info`, montants décimaux, et
+  jamais d'écriture comptable.
+- `SupportVoiceAction` encadre l'auto-support (`support` dans `/chat`) : fiche
+  connue, deux phrases maximum à l'oral, confirmation éventuelle.
+
+`backend/structured_output.py` demande d'abord un JSON Schema natif non strict,
+puis se replie sur `json_object` si le fournisseur refuse le schéma. Si la
+validation Pydantic échoue, le repli existant prend le relais sans erreur
+bloquante.
+
+La lecture des photos HACCP utilise la clé OpenAI personnelle de l'utilisateur
+(en-tête `X-Sirius-OpenAI-Key`, envoyé uniquement vers les routes Vision) ou, à
+défaut, `OPENAI_API_KEY` du serveur. Pour le tri-cortex, la clé est gardée en
+mémoire au plus 10 minutes (`tri_cortex/credentials.py`) et n'est jamais
+écrite : une reprise après redémarrage utilise la clé du serveur.
+
 ## Les deux agents du Cerveau 1
 
 Le Cerveau 1 répartit chaque requête vers **un seul** agent, selon le point d'entrée :
