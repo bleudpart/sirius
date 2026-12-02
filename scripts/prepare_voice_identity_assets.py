@@ -27,7 +27,7 @@ MODEL_URL = (
 )
 
 FFMPEG_ARCHIVE = "ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip"
-FFMPEG_SHA256 = "9cb911fca6cebcbcada70db1cc78f174de719683498146960d8797aa53a704c0"
+FFMPEG_SHA256 = "7f94eabdb39b346b705bd10a1f72c4327a7c7c026cbd5c20a2b0f019a30b5f59"
 FFMPEG_URL = f"https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/{FFMPEG_ARCHIVE}"
 FFMPEG_PREFIX = "ffmpeg-n8.1-latest-win64-lgpl-shared-8.1/"
 MAX_MODEL_BYTES = 100 * 1024 * 1024
