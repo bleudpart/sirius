@@ -10,6 +10,11 @@ locuteur :
 
 Les téléchargements de build sont épinglés par SHA-256 dans
 [`scripts/prepare_voice_identity_assets.py`](../scripts/prepare_voice_identity_assets.py).
+FFmpeg utilise la release datée `autobuild-2026-11-30-12-45`, et non l'URL
+mutable `latest`, pour que le remplacement des builds amont ne casse pas les
+installateurs. Lors d'une mise à jour, vérifier l'empreinte publiée par GitHub,
+puis télécharger, vérifier et extraire la nouvelle archive avant de modifier la
+release, le nom d'archive et son SHA-256.
 Les actifs générés restent dans `backend/build/` et ne sont pas ajoutés au dépôt.
 Le build Windows échoue si un actif est absent, altéré ou incomplet. Les composants
 exécutables et DLL du paquet passent ensuite dans le contrôle de signature Windows.

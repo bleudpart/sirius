@@ -26,10 +26,14 @@ MODEL_URL = (
     f"speaker-recongition-models/{MODEL_NAME}"
 )
 
-FFMPEG_ARCHIVE = "ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip"
-FFMPEG_SHA256 = "7f94eabdb39b346b705bd10a1f72c4327a7c7c026cbd5c20a2b0f019a30b5f59"
-FFMPEG_URL = f"https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/{FFMPEG_ARCHIVE}"
-FFMPEG_PREFIX = "ffmpeg-n8.1-latest-win64-lgpl-shared-8.1/"
+FFMPEG_RELEASE = "autobuild-2026-11-30-12-45"
+FFMPEG_ARCHIVE = "ffmpeg-n8.1.3-1018-g945159fc5b-win64-lgpl-shared-8.1.zip"
+FFMPEG_SHA256 = "ee25bbe9f737686b2184ff119cada3f3db3371e73d9a5839c63feaee84537d4e"
+FFMPEG_URL = (
+    "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/"
+    f"{FFMPEG_RELEASE}/{FFMPEG_ARCHIVE}"
+)
+FFMPEG_PREFIX = f"{Path(FFMPEG_ARCHIVE).stem}/"
 MAX_MODEL_BYTES = 100 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 100 * 1024 * 1024
 MAX_EXTRACTED_BYTES = 250 * 1024 * 1024
@@ -164,7 +168,7 @@ def prepare_assets() -> dict:
             "upstream repository for attribution details.\n"
             "\n"
             f"FFmpeg archive: {FFMPEG_ARCHIVE}\n"
-            "Source: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases\n"
+            f"Source: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/{FFMPEG_RELEASE}\n"
             f"Archive SHA-256: {FFMPEG_SHA256}\n"
             "The LGPL v3 license text is included beside ffmpeg.exe. Corresponding "
             "source and build information are available from the upstream build "
