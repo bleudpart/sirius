@@ -304,7 +304,7 @@ export default function HaccpLabelCapture({
 
   let captureBlocker = "";
   if (!sessionReady) {
-    captureBlocker = "Ouvrez le dossier de l’établissement puis choisissez « Reprendre / Continuer » si proposé.";
+    captureBlocker = "Attendez l’ouverture du dossier de l’établissement ou vérifiez le restaurant actif.";
   } else if (!establishmentName.trim()) {
     captureBlocker = "Indiquez le restaurant actif avant la capture.";
   } else if (!operator.trim()) {

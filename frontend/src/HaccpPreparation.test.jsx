@@ -247,7 +247,7 @@ test("language changes translate list controls without changing product names", 
 test.each([{ sessionReady: false }, { establishmentName: "" }])("dossier prerequisites gate preparation %p", async (props) => {
   await render(props);
   expect(host.querySelector("fieldset").disabled).toBe(true);
-  expect(host.textContent).toContain("Reprendre / Continuer");
+  expect(host.textContent).toContain("dossier de l’établissement");
   await submit();
   expect(global.fetch).not.toHaveBeenCalled();
 });

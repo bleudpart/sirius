@@ -344,7 +344,7 @@ export default function HaccpPreparation({ establishmentName, sessionReady, kitc
     {!result && <>
       <p>Vérifiez le produit choisi, puis appuyez sur « Calculer la DLC et générer l’étiquette ».</p>
     </>}
-    {(!sessionReady || !establishmentName.trim()) && <p role="status">Ouvrez le dossier de l’établissement puis choisissez « Reprendre / Continuer » si proposé.</p>}
+    {(!sessionReady || !establishmentName.trim()) && <p role="status">Attendez l’ouverture du dossier de l’établissement ou vérifiez le restaurant actif.</p>}
     {!result && <form onSubmit={save}>
       <fieldset className="haccp-capture-fields" disabled={busy || !sessionReady || !establishmentName.trim()}>
         <legend>Produit fabriqué sur place</legend>

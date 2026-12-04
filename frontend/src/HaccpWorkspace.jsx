@@ -120,7 +120,7 @@ export default function HaccpWorkspace({ standalone = false, captureRequest = 0,
       if (mounted.current && request === dossierRequest.current
         && activeEstablishmentRef.current === normalizedName) {
         setDossier(data);
-        if (!preserveSession) setSessionReady(!data.directory_existed);
+        if (!preserveSession) setSessionReady(true);
       }
     } catch (failure) {
       if (mounted.current && request === dossierRequest.current
@@ -393,10 +393,6 @@ export default function HaccpWorkspace({ standalone = false, captureRequest = 0,
       {dossierError && <p role="alert">{dossierError}</p>}
       {dossier && <>
         <p className="haccp-establishment-name">Dossier en cours : <strong>{dossier.restaurant_slug}</strong></p>
-        {dossier.directory_existed && !sessionReady && <div className="haccp-establishment-resume">
-          <p>Un dossier existe déjà. Reprenez-le pour ajouter de nouvelles fiches sans écraser les documents.</p>
-          <button type="button" disabled={dossierLoading} onClick={() => setSessionReady(true)}>Reprendre / Continuer</button>
-        </div>}
         {!dossier.directory_existed && <p role="status">Nouveau dossier créé et prêt pour les fiches.</p>}
         {!!dossier.items.length && <details className="haccp-establishment-files">
           <summary>Documents du dossier ({dossier.items.length})</summary>

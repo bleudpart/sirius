@@ -58,6 +58,11 @@ Le QR impose l'etablissement et le scope du chef ; les documents peuvent etre
 retrouves dans **DOCUMENTS RECUS** et leurs photos sont servies avec le jeton.
 Les noms des fichiers apparaissent aussi dans le dossier du mode chef.
 
+Dans HACCP, le dossier de l'etablissement reconnu s'ouvre automatiquement et
+les fiches sont pretes sans action « Reprendre / Continuer ». Si plusieurs
+etablissements existent sans choix memorise, il faut d'abord selectionner le
+restaurant actif.
+
 Les lots absents restent inconnus : une reference produit n'est pas un lot.
 Ces documents ne calculent pas le stock restant et ne generent ni allergenes
 supposes ni ecritures comptables. Les etiquettes produit continuent d'alimenter les quatre projections

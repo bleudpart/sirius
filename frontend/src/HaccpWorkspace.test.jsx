@@ -237,7 +237,7 @@ test("closing PDF does not download when the registry changed after manager revi
   expect(anchorClick).not.toHaveBeenCalled();
 });
 
-test("existing restaurant folders require resuming before scans and show saved documents", async () => {
+test("the only existing restaurant folder opens ready for scans and preparations without a confirmation", async () => {
   global.fetch.mockImplementation(async (url) => {
     if (url.endsWith("/enterprise/context")) return reply({ company: { id: "company-1", name: "Le Groupe" } });
     if (url.endsWith("/enterprise/sites")) return reply({ items: [{ id: "site-1", name: "Le Papillon", active: true }] });
@@ -251,10 +251,39 @@ test("existing restaurant folders require resuming before scans and show saved d
   await act(async () => root.render(<HaccpWorkspace initialTab="capture" />));
   expect(host.textContent).toContain("Dossier en cours : le-papillon");
   expect(host.textContent).toContain("le-papillon_reception_20261029_225501_a8f9c321.jpg");
-  expect(button("Reprendre / Continuer")).not.toBeNull();
-  expect(host.querySelector(".haccp-capture-fields").disabled).toBe(true);
-  await click("Reprendre / Continuer");
+  expect(host.querySelector(".haccp-establishment select")).toBeNull();
+  expect(button("Reprendre / Continuer")).toBeUndefined();
   expect(host.querySelector(".haccp-capture-fields").disabled).toBe(false);
+  await click("Préparation / DLC");
+  expect(host.querySelector(".haccp-capture-fields").disabled).toBe(false);
+});
+
+test("a previously selected restaurant opens automatically when several sites exist", async () => {
+  localStorage.setItem("sirius.haccp.establishment", "Le Papillon");
+  const base = global.fetch.getMockImplementation();
+  global.fetch.mockImplementation(async (url, options) => {
+    if (url.endsWith("/enterprise/sites")) return reply({ items: [
+      { id: "site-1", name: "Le Papillon", active: true },
+      { id: "site-2", name: "La Sirène", active: true },
+    ] });
+    if (url.includes("/haccp/receptions/dossier")) return reply({
+      restaurant_name: "Le Papillon", restaurant_slug: "le-papillon", directory_existed: true, items: [],
+    });
+    return base(url, options);
+  });
+  await act(async () => root.render(<HaccpWorkspace initialTab="capture" />));
+  expect(host.querySelector(".haccp-establishment select").value).toBe("Le Papillon");
+  expect(host.querySelector(".haccp-capture-fields").disabled).toBe(false);
+  expect(global.fetch.mock.calls.some(([url]) => url.includes("restaurant_name=Le+Papillon"))).toBe(true);
+});
+
+test("a failed dossier opening still blocks capture and shows the error", async () => {
+  const base = global.fetch.getMockImplementation();
+  global.fetch.mockImplementation(async (url, options) => url.includes("/haccp/receptions/dossier")
+    ? reply({ detail: "Dossier indisponible" }, false) : base(url, options));
+  await act(async () => root.render(<HaccpWorkspace initialTab="capture" />));
+  expect(host.querySelector(".haccp-establishment [role=alert]").textContent).toContain("Dossier indisponible");
+  expect(host.querySelector(".haccp-capture-fields").disabled).toBe(true);
 });
 
 test("late dossier responses cannot replace the currently selected establishment", async () => {
