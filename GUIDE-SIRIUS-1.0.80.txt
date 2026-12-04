@@ -1,0 +1,8 @@
+ΣIRIUS 1.0.80 - NOTE DE VERSION
+==============================
+
+Dans HACCP, le dossier de l'établissement reconnu s'ouvre automatiquement,
+sans demander de reprendre le dossier existant.
+
+Cette note ne confirme pas à elle seule que les fichiers ont été construits,
+installés, testés ou publiés.
