@@ -34,6 +34,9 @@
   width: min(960px, calc(100% - 24px));
   margin: 12px auto;
 }
+.haccp-kitchen-install { display: grid; justify-items: start; gap: 8px; }
+.haccp-kitchen-install p { display: flex; align-items: flex-start; gap: 8px; margin: 0; }
+.haccp-kitchen-install p svg { flex: 0 0 auto; margin-top: 4px; }
 body:has(.haccp-standalone) {
   background: radial-gradient(ellipse at 50% 40%, #16455448, transparent 55%),
     linear-gradient(#5e91b409 1px, transparent 1px) 0 0 / 48px 48px,

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Camera, LoaderCircle, RotateCcw, X } from "lucide-react";
 import HaccpKitchen from "./HaccpKitchen";
+import HaccpKitchenInstall from "./HaccpKitchenInstall";
 import { API_BASE_URL } from "./lib/api";
 import { checkHaccpResponse, haccpFetch } from "./haccpRequest";
 import useScreenWakeLock from "./useScreenWakeLock";
@@ -65,6 +66,7 @@ export default function HaccpKitchenPage() {
         <RotateCcw size={22} aria-hidden="true" />Encore
       </button>}
     </div>}
+    {state.status === "ready" && <HaccpKitchenInstall />}
     {state.status === "ready" && <HaccpKitchen
       key={token}
       kitchenToken={token}

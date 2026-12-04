@@ -61,7 +61,7 @@ export default function HaccpKitchenLink({ establishmentName = "" }) {
       <ol>
         <li>Le cuisinier scanne ce QR code avec l’appareil photo de son téléphone ou de la tablette.</li>
         <li>Sur le même écran photo, choisissez réception, ouverture ou facture / bon de livraison. Les préparations et relevés restent accessibles sans compte ni mot de passe.</li>
-        <li>Menu du navigateur → « Ajouter à l’écran d’accueil ». C’est fait pour toujours.</li>
+        <li>Dans l’espace Cuisine, touchez « Ajouter Cuisine à l’écran d’accueil ». Sur iPhone ou iPad, utilisez Safari → Partager → « Sur l’écran d’accueil ».</li>
       </ol>
       <p>Ce QR code permet de photographier les réceptions, de créer les étiquettes d’ouverture et de préparation, de remplir les relevés et d’en demander l’impression sur le PC ΣIRIUS du restaurant (laissez-le allumé, ΣIRIUS ouvert). Ne l’affichez pas à la vue des clients.</p>
       <p>Réception : étiquette, facture ou bon de livraison photographié et classé automatiquement dans l’établissement. Ouverture : DLC calculée depuis la consigne fabricant lisible, sans saisie de durée ; sans consigne exploitable, aucune étiquette d’utilisation. Seule la préparation nécessite une saisie.</p>
