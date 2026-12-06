@@ -187,7 +187,10 @@ def test_review_offline_and_invalid_labels_are_explicit(api):
     with Session(haccp_database.get_engine()) as db:
         db.get(HaccpPrintStation, "user:one").last_seen = datetime.utcnow() - timedelta(minutes=5)
         db.commit()
-    assert queue(client, label_id).status_code == 409
+    offline = queue(client, label_id)
+    assert offline.status_code == 409
+    assert offline.json()["detail"].startswith("Le relais d'impression est hors ligne.")
+    assert request(client, "/etat").json()["jobs"] == []
     request(client, "/prochaine", {"relay_id": relay})
     with Session(haccp_database.get_engine()) as db:
         db.get(EtiquetteHaccp, label_id).conforme_reception = False

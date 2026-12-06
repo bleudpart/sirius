@@ -157,10 +157,10 @@ body:has(.haccp-standalone) {
 .haccp-mobile-print { display: grid; gap: 12px; }
 .haccp-mobile-preview { max-width: 100%; overflow: auto; }
 .haccp-mobile-preview iframe { display: block; width: 62mm; height: 50mm; border: 0; background: #fff; }
-.haccp-mobile-setup { padding: 12px; border: 1px solid var(--haccp-border); border-radius: 12px; }
-.haccp-mobile-setup summary { cursor: pointer; color: var(--haccp-gold); font-weight: 700; }
-.haccp-mobile-setup p { margin: 10px 0; }
-.haccp-mobile-setup a { color: #a7e9f2; }
+.haccp-kitchen-printer { display: grid; gap: 12px; padding: 14px 16px; }
+.haccp-kitchen-printer .haccp-printer-status { display: grid; justify-items: start; gap: 8px; }
+.haccp-kitchen-printer :is(h5, p) { margin: 0; }
+.haccp-kitchen-printer h5 { color: var(--haccp-gold); font-size: 15px; }
 .haccp-preparation-list { margin-top: 16px; }
 .haccp-preparation-list summary { cursor: pointer; color: var(--haccp-gold); font-weight: 700; }
 .haccp-preparation-rules { display: grid; gap: 6px; max-height: 420px; overflow-y: auto; }

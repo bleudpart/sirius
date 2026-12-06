@@ -23,7 +23,6 @@ export default function HaccpLabelCapture({
   onScanAgain,
   originalPhotoUrl = "",
   kitchenToken = "",
-  mobilePrinting = false,
   onPrintBusyChange,
   autoPrint = false,
   operations = ["reception", "ouverture"],
@@ -43,6 +42,7 @@ export default function HaccpLabelCapture({
   const [printState, setPrintState] = useState("");
   const [noStation, setNoStation] = useState(false);
   const [printQueued, setPrintQueued] = useState(false);
+  const [phonePrintRequested, setPhonePrintRequested] = useState(false);
   const [printSuccess, setPrintSuccess] = useState(false);
   const [preview, setPreview] = useState(null);
   const [cameraReady, setCameraReady] = useState(false);
@@ -259,6 +259,8 @@ export default function HaccpLabelCapture({
       // Sans poste configuré, le serveur refuse avant de créer la demande : aucun doublon possible.
       if (/^Configurez d.abord un poste d.impression/.test(failure.message)) {
         setNoStation(true);
+      } else if (kitchenToken && failure.status === 409 && failure.message.startsWith("Le relais d'impression est hors ligne.")) {
+        setError(failure.message);
       } else {
         setError(failure.message);
         setPrintState("Demande non confirmée. Consultez l’état et vérifiez le papier avant toute autre impression.");
@@ -281,15 +283,14 @@ export default function HaccpLabelCapture({
       onScanAgain();
       return;
     }
-    setResult(null); setError(""); setPrintState(""); setPrintQueued(false); setNoStation(false); setPrintSuccess(false); setConfirmed(false); setFile(null);
+    setResult(null); setError(""); setPrintState(""); setPrintQueued(false); setNoStation(false); setPhonePrintRequested(false); setPrintSuccess(false); setConfirmed(false); setFile(null);
     captureId.current = null; submitted.current = null;
     if (previewRef.current) URL.revokeObjectURL(previewRef.current);
     previewRef.current = null; setPreview(null);
   };
   const autoPrintStarted = useRef(false);
-  const mobileAutoPrint = autoPrint && !!kitchenToken && mobilePrinting;
   useEffect(() => {
-    if (!autoPrint || mobileAutoPrint || autoPrintStarted.current || !result?.dlc_secondaire || !result.conforme_reception) return;
+    if (!autoPrint || kitchenToken || autoPrintStarted.current || !result?.dlc_secondaire || !result.conforme_reception) return;
     autoPrintStarted.current = true;
     queuePrint();
   });
@@ -441,25 +442,28 @@ export default function HaccpLabelCapture({
           <p>{!isPreparation && (kitchenMode || kitchenToken) ? "Consigne fabricant lue" : "Durée déclarée"} : {result.duree_conservation_heures ?? "Non renseignée"} h · Référence : {result.justification_duree || "Aucune"}</p>
           {!isPreparation && (kitchenMode || kitchenToken) && result.temperature_stockage && <p>Après ouverture : {result.temperature_stockage} · Conditions à respecter, température réelle non mesurée.</p>}
           {result.dlc_secondaire && result.conforme_reception && <>
-            {noStation ? <>
+            {noStation && !phonePrintRequested ? <>
               <p role="status">{kitchenToken
-                ? "Aucune imprimante reliée à ΣIRIUS pour l’instant. L’étiquette est enregistrée : demandez au chef de relier la Brother."
+                ? "Aucun relais d’impression n’est associé. L’étiquette est enregistrée : choisissez une imprimante sur ce téléphone."
                 : "Aucune imprimante reliée à ΣIRIUS pour l’instant. L’étiquette est enregistrée : imprimez-la avec le navigateur, ou reliez la Brother dans « Configurer l’imprimante »."}</p>
               {!kitchenToken && <button type="button" className="haccp-primary" disabled={busy} onClick={print}>
                 <Printer size={20} aria-hidden="true" />Imprimer avec le navigateur
               </button>}
-            </> : <p>{autoPrint ? "Impression lancée automatiquement."
+            </> : <p>{autoPrint && !kitchenToken ? "Impression lancée automatiquement."
               : isPreparation ? "Vérifiez le produit, le lot, la fabrication, la DLC et les conditions avant d’imprimer."
               : "Vérifiez la photo, le produit, le lot et les dates avant de valider."}</p>}
-            {kitchenToken && mobilePrinting ? <MobileHaccpLabelPrinter labelId={result.id} kitchenToken={kitchenToken}
-              busy={busy} onBusyChange={(value) => { setBusy(value); onPrintBusyChange?.(value); }} autoStart={mobileAutoPrint}
+            {kitchenToken && phonePrintRequested ? <MobileHaccpLabelPrinter labelId={result.id} kitchenToken={kitchenToken}
+              busy={busy} onBusyChange={(value) => { setBusy(value); onPrintBusyChange?.(value); }} autoStart
               className={`haccp-primary${kitchenMode ? " haccp-kitchen-print" : ""}`}
-              label={kitchenMode ? "J’ai vérifié le produit, le lot et la DLC — préparer"
-                : "J’ai vérifié : préparer l’impression"} /> : <>
-              <button className={`haccp-primary${kitchenMode ? " haccp-kitchen-print" : ""}`} disabled={busy || !!printState} onClick={queuePrint}>
+              label="J’ai vérifié : imprimer cette étiquette" /> : <>
+              {kitchenToken && <button type="button" className={`haccp-primary${kitchenMode ? " haccp-kitchen-print" : ""}`}
+                disabled={busy || !!printState} onClick={() => setPhonePrintRequested(true)}>
+                <Printer size={20} aria-hidden="true" />J’ai vérifié : imprimer cette étiquette
+              </button>}
+              <button className={`${kitchenToken ? "" : "haccp-primary"}${kitchenMode ? " haccp-kitchen-print" : ""}`} disabled={busy || !!printState} onClick={queuePrint}>
                 <Printer size={20} aria-hidden="true" />{kitchenMode
-                  ? "J’ai vérifié le produit, le lot et la DLC — imprimer"
-                  : "J’ai vérifié : valider et imprimer"}
+                  ? `J’ai vérifié le produit, le lot et la DLC — imprimer${kitchenToken ? " avec le relais" : ""}`
+                  : kitchenToken ? "J’ai vérifié : imprimer avec le relais" : "J’ai vérifié : valider et imprimer"}
               </button>
               {printState && <button disabled={busy} onClick={checkPrintState}>Voir l’état d’impression</button>}
             </>}

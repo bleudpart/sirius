@@ -52,7 +52,7 @@ function currentParisTime() {
   return { local, offset: minutes === 120 ? "+02:00" : "+01:00" };
 }
 
-export default function HaccpPreparation({ establishmentName, sessionReady, kitchenToken = "", mobilePrinting = false }) {
+export default function HaccpPreparation({ establishmentName, sessionReady, kitchenToken = "" }) {
   const [draft, setDraft] = useState(EMPTY);
   const [busy, setBusy] = useState(false);
   const [printing, setPrinting] = useState(false);
@@ -405,7 +405,7 @@ export default function HaccpPreparation({ establishmentName, sessionReady, kitc
     </form>}
     {error && <p role="alert">{error}</p>}
     {result && <HaccpLabelCapture key={result.id} savedRecord={result} kitchenToken={kitchenToken} autoPrint
-      mobilePrinting={mobilePrinting} onPrintBusyChange={setPrinting} />}
+      onPrintBusyChange={setPrinting} />}
     {(result || attempt.current) && <>
       {!result && <p>Avant de repartir sur une nouvelle fiche après une erreur, vérifiez que la précédente n’est pas déjà au registre.</p>}
       <button type="button" disabled={busy || printing} onClick={reset}>Nouvelle préparation</button>

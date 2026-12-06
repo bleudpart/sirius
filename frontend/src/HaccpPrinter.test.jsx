@@ -72,7 +72,7 @@ test("Linux status displays the associated printer and refreshes its online stat
   global.fetch.mockResolvedValueOnce(reply({ station: { ...station, online: false }, jobs: [] }));
   await act(async () => button("Valider l’imprimante").click());
   expect(host.textContent).toContain("relais hors ligne");
-  expect(host.textContent).toContain("Imprimante trouvée, mais le relais Raspberry est hors ligne.");
+  expect(host.textContent).toContain("Imprimante trouvée, mais le relais est hors ligne.");
   expect(global.fetch).toHaveBeenCalledTimes(2);
   expect(global.fetch.mock.calls[1][1].method).toBeUndefined();
 });
@@ -172,9 +172,9 @@ test("QR mobile waits for review, checks the preview and prints only once on a s
   expect(global.fetch).toHaveBeenCalledTimes(2);
   expect(global.fetch.mock.calls[1][0]).toMatch(/\/prise$/);
   expect(frame.contentWindow.print).not.toHaveBeenCalled();
-  expect(button("Imprimer sur la Brother").disabled).toBe(false);
-  await act(async () => button("Imprimer sur la Brother").click());
-  await act(async () => button("Imprimer sur la Brother").click());
+  expect(button("Choisir l’imprimante et imprimer").disabled).toBe(false);
+  await act(async () => button("Choisir l’imprimante et imprimer").click());
+  await act(async () => button("Choisir l’imprimante et imprimer").click());
   expect(frame.contentWindow.print).toHaveBeenCalledTimes(1);
   expect(global.fetch).toHaveBeenCalledTimes(2);
   expect(host.textContent).toContain("Vérifiez le papier");
@@ -184,7 +184,7 @@ test("QR mobile never claims or prints a label whose preview overflows", async (
   global.fetch.mockResolvedValueOnce(reply({ job: mobileJob, html: mobileHtml }));
   const frame = await prepareMobile(200);
   expect(global.fetch).toHaveBeenCalledTimes(1);
-  expect(button("Imprimer sur la Brother").disabled).toBe(true);
+  expect(button("Choisir l’imprimante et imprimer").disabled).toBe(true);
   expect(host.querySelector('[role="alert"]').textContent).toContain("Étiquette trop longue");
   expect(frame.contentWindow.print).not.toHaveBeenCalled();
 });
@@ -196,6 +196,7 @@ test("QR mobile shows translated overflow and paper-check warnings", async () =>
   const warning = host.querySelector('[role="alert"]').textContent;
   expect(warning).toContain("லேபிள் மிக நீளமானது");
   expect(warning).toContain("மீண்டும் கோருவதற்கு முன் காகிதத்தைச் சரிபார்க்கவும்");
+  expect(host.textContent).toContain("அச்சுப்பொறியைத் தேர்ந்தெடுத்து அச்சிடவும்");
   expect(host.textContent).toContain("Android-இல் Brother சேவை 62 × 50 mm அளவைப் பட்டியலிடவில்லை");
 });
 
@@ -205,7 +206,7 @@ test("QR mobile refuses printing after expiry", async () => {
     .mockResolvedValueOnce(reply({ job: { ...mobileJob, status: "uncertain" }, html: mobileHtml, valid_for_ms: 1000 }));
   const frame = await prepareMobile();
   clock.mockReturnValue(2000);
-  await act(async () => button("Imprimer sur la Brother").click());
+  await act(async () => button("Choisir l’imprimante et imprimer").click());
   expect(host.querySelector('[role="alert"]').textContent).toContain("DLC dépassée");
   expect(frame.contentWindow.print).not.toHaveBeenCalled();
 });
@@ -217,7 +218,7 @@ test("QR mobile also measures expiry with elapsed monotonic time", async () => {
     .mockResolvedValueOnce(reply({ job: { ...mobileJob, status: "uncertain" }, html: mobileHtml, valid_for_ms: 1000 }));
   const frame = await prepareMobile();
   elapsed.mockReturnValue(1500);
-  await act(async () => button("Imprimer sur la Brother").click());
+  await act(async () => button("Choisir l’imprimante et imprimer").click());
   expect(host.querySelector('[role="alert"]').textContent).toContain("DLC dépassée");
   expect(frame.contentWindow.print).not.toHaveBeenCalled();
 });
@@ -226,7 +227,7 @@ test("QR mobile refuses a different document returned at claim", async () => {
   global.fetch.mockResolvedValueOnce(reply({ job: mobileJob, html: mobileHtml }))
     .mockResolvedValueOnce(reply({ job: { ...mobileJob, status: "uncertain" }, html: "<article>Autre</article>", valid_for_ms: 1000 }));
   const frame = await prepareMobile();
-  expect(button("Imprimer sur la Brother").disabled).toBe(true);
+  expect(button("Choisir l’imprimante et imprimer").disabled).toBe(true);
   expect(host.querySelector('[role="alert"]').textContent).toContain("a changé");
   expect(frame.contentWindow.print).not.toHaveBeenCalled();
 });
@@ -238,6 +239,6 @@ test("a lost claim response never triggers printing or a second claim", async ()
   await act(async () => frame.dispatchEvent(new Event("load")));
   expect(global.fetch).toHaveBeenCalledTimes(2);
   expect(host.querySelector('[role="alert"]').textContent).toContain("Connexion perdue");
-  expect(button("Imprimer sur la Brother").disabled).toBe(true);
+  expect(button("Choisir l’imprimante et imprimer").disabled).toBe(true);
   expect(frame.contentWindow.print).not.toHaveBeenCalled();
 });

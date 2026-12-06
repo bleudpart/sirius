@@ -58,7 +58,11 @@ export async function haccpPrintRequest(path, body, kitchenToken = "") {
     ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
   }, async (response) => {
     const data = await response.json();
-    if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : `Impression indisponible (${response.status}).`);
+    if (!response.ok) {
+      const error = new Error(typeof data.detail === "string" ? data.detail : `Impression indisponible (${response.status}).`);
+      error.status = response.status;
+      throw error;
+    }
     return data;
   });
 }
@@ -242,7 +246,7 @@ export function MobileHaccpLabelPrinter({ labelId, kitchenToken, busy, onBusyCha
           sandbox="allow-same-origin allow-modals" onLoad={previewLoaded} />
       </div>
       <button type="button" className="haccp-primary haccp-kitchen-print" disabled={!ready || attempted || busy} onClick={print}>
-        Imprimer sur la Brother
+        Choisir l’imprimante et imprimer
       </button>
     </>}
     {status && <p role="status"><span>{status}</span>{statusDetail && <>. <span>{statusDetail}</span></>}</p>}
@@ -319,24 +323,20 @@ export default function HaccpPrinter() {
   return window.siriusHaccpPrinter ? <WindowsHaccpPrinter /> : <LinuxHaccpPrinter />;
 }
 
-function LinuxHaccpPrinter() {
-  const [config, setConfig] = useState({
-    deviceName: "Brother_QL_820NWBc", widthMm: 62, heightMm: 50, replaceExisting: false,
-  });
+export function HaccpPrinterStatus({ kitchenToken = "" }) {
   const [station, setStation] = useState(undefined);
   const [statusError, setStatusError] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const [statusBusy, setStatusBusy] = useState(false);
-  const [token, setToken] = useState("");
-  const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
+  const statusRequest = useRef(0);
   const refreshStatus = useCallback(async (validate = false) => {
+    const request = ++statusRequest.current;
     setStatusBusy(true);
+    setStation(undefined);
     setStatusError("");
     setStatusMessage("");
     try {
-      const state = await haccpPrintRequest("/etat");
+      const state = await haccpPrintRequest("/etat", undefined, kitchenToken);
       if (!state || !(state.station === null || (
         typeof state.station?.device_name === "string"
         && Number.isFinite(state.station.width_mm)
@@ -345,21 +345,50 @@ function LinuxHaccpPrinter() {
       ))) {
         throw new Error("Réponse d’état de l’imprimante invalide.");
       }
+      if (request !== statusRequest.current) return;
       setStation(state.station);
       if (validate) {
         setStatusMessage(state.station?.online
-          ? "Imprimante validée : le Raspberry a récemment contacté ΣIRIUS. Vérifiez la sortie papier."
+          ? "Relais vérifié : communication récente avec ΣIRIUS. Vérifiez la sortie papier."
           : state.station
-            ? "Imprimante trouvée, mais le relais Raspberry est hors ligne."
+            ? "Imprimante trouvée, mais le relais est hors ligne."
             : "Aucune imprimante associée à valider.");
       }
     } catch (failure) {
-      setStatusError(failure.message);
+      if (request === statusRequest.current) setStatusError(failure.message);
     } finally {
-      setStatusBusy(false);
+      if (request === statusRequest.current) setStatusBusy(false);
     }
-  }, []);
-  useEffect(() => { void refreshStatus(); }, [refreshStatus]);
+  }, [kitchenToken]);
+  useEffect(() => {
+    void refreshStatus();
+    return () => { statusRequest.current += 1; };
+  }, [refreshStatus]);
+  return <section className="haccp-printer-status" aria-label="État de l’imprimante associée">
+    <h5>Imprimante associée au relais</h5>
+    {statusBusy && <p role="status">Vérification de l’imprimante…</p>}
+    {station === null && <p role="status">Aucune imprimante n’est associée au relais.</p>}
+    {station && <p role="status">
+      {station.device_name} · {station.width_mm} × {station.height_mm} mm ·
+      {" "}{station.online ? "relais en ligne" : "relais hors ligne"}
+    </p>}
+    {station && <p>« En ligne » : contact récent lors du contrôle ; vérifiez le papier.</p>}
+    {statusMessage && <p role="status">{statusMessage}</p>}
+    {statusError && <p role="alert">État de l’imprimante non vérifié : {statusError}</p>}
+    <button type="button" disabled={statusBusy} onClick={() => void refreshStatus(true)}>
+      {statusBusy ? "Vérification…" : "Valider l’imprimante"}
+    </button>
+  </section>;
+}
+
+function LinuxHaccpPrinter() {
+  const [config, setConfig] = useState({
+    deviceName: "Brother_QL_820NWBc", widthMm: 62, heightMm: 50, replaceExisting: false,
+  });
+  const [token, setToken] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
   const pair = async (event) => {
     event.preventDefault();
     setBusy(true); setError(""); setMessage(""); setToken("");
@@ -386,20 +415,7 @@ function LinuxHaccpPrinter() {
   return <section aria-label="Relais d’impression Linux">
     <h4>Relais Raspberry Pi (Linux)</h4>
     <p>Associez le Raspberry au compte chef. Le jeton dédié ne permet que l’accès à cette file d’impression ; il ne remplace pas votre mot de passe.</p>
-    <section aria-label="État de l’imprimante associée">
-      <h5>Imprimante associée</h5>
-      <button type="button" disabled={statusBusy} onClick={() => void refreshStatus(true)}>
-        {statusBusy ? "Vérification…" : "Valider l’imprimante"}
-      </button>
-      {station === null && <p role="status">Aucune imprimante n’est associée à ce compte.</p>}
-      {station && <p role="status">
-        {station.device_name} · {station.width_mm} × {station.height_mm} mm ·
-        {" "}{station.online ? "relais en ligne" : "relais hors ligne"}
-      </p>}
-      {station && <p>« En ligne » signifie que le Raspberry a récemment contacté ΣIRIUS. Vérifiez aussi la sortie papier sur la Brother.</p>}
-      {statusMessage && <p role="status">{statusMessage}</p>}
-      {statusError && <p role="alert">État de l’imprimante non vérifié : {statusError}</p>}
-    </section>
+    <HaccpPrinterStatus />
     <form onSubmit={pair}><fieldset disabled={busy} style={{ display: "grid", gap: 8 }}>
       <legend>Configuration de la Brother sur le Raspberry Pi</legend>
       <label>Nom de la file CUPS sur le Raspberry

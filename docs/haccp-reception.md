@@ -329,16 +329,31 @@ sont reutilises. Aucune impression n'est declenchee par la distribution.
 
 ### Brother depuis le QR Cuisine
 
-Sur chaque telephone, ouvrir le QR Cuisine puis activer une fois
-« Imprimer depuis ce telephone, sans PC » dans le reglage Brother. Le choix
-reste local au navigateur ; sans activation, le relais Windows existant reste
-utilise. Le telephone et la QL-820NWBc doivent pouvoir communiquer sur le
-meme Wi-Fi, sans isolation entre appareils. Sur iPhone, choisir la Brother
-par AirPrint ; sur Android, installer et activer le service d'impression
-Brother officiel.
+Sans connexion au compte chef, la page Cuisine affiche directement le nom,
+le format et l'etat du relais d'impression associe, ou indique qu'aucune
+imprimante n'est associee. « Valider l'imprimante » actualise cet etat sans
+imprimer ni associer un nouveau relais. « En ligne » signifie seulement que
+le relais a recemment contacte ΣIRIUS au moment de la verification ; le
+papier reste a verifier. Une verification peut aussi marquer incertaine une
+demande prise depuis plus de deux minutes sans confirmation, sans la relancer.
+L'association ou le remplacement du relais reste reserve au chef.
 
-Pour une ouverture ou preparation valide, relire la fiche, demander l'apercu,
-puis cliquer sur « Imprimer sur la Brother ». Le document demande une
+Cet etat concerne le relais Raspberry ou PC, pas l'impression directe depuis
+le telephone. Le navigateur ne detecte pas la Brother du telephone avant le
+dialogue d'impression.
+
+Pour une ouverture ou preparation valide, relire la fiche puis choisir
+« Imprimer cette etiquette ». Apres verification de
+l'apercu, cliquer sur « Choisir l'imprimante et imprimer » :
+le dialogue du telephone permet de selectionner la Brother, sans connexion au
+compte chef. Le relais reste une autre option, mais aucune preparation du QR
+n'est envoyee automatiquement avant le choix. Aucun reglage prealable dans
+la page Cuisine n'est necessaire pour choisir l'imprimante du telephone.
+
+Le telephone et la QL-820NWBc doivent pouvoir communiquer sur le meme Wi-Fi,
+sans isolation entre appareils. Sur iPhone, choisir la Brother par AirPrint ;
+sur Android, installer et activer le service d'impression Brother officiel.
+Le document demande une
 etiquette de 62 × 50 mm sur bande continue DK-22205. Si le texte depasse
 l'apercu, aucune impression n'est lancee. Le dialogue systeme peut cependant
 ignorer ce format : verifier son apercu, la taille, la lisibilite, la coupe et

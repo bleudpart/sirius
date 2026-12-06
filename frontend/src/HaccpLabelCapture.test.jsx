@@ -39,6 +39,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove(); global.fetch = originalFetch; global.crypto = originalCrypto; jest.restoreAllMocks();
+  localStorage.removeItem("sirius_cuisine_print_device_id");
   if (originalMediaDevices) Object.defineProperty(navigator, "mediaDevices", originalMediaDevices);
   else delete navigator.mediaDevices;
   jest.useRealTimers();
@@ -292,6 +293,47 @@ test("simplified kitchen scan archives first and requires an explicit review bef
   expect(host.textContent).toContain("J’ai vérifié le produit, le lot et la DLC — imprimer");
   expect(host.querySelector(".haccp-kitchen-print")).not.toBeNull();
   expect(global.fetch).toHaveBeenCalledTimes(1);
+});
+
+test("QR kitchen can choose the phone printer when no relay is configured", async () => {
+  const relay = jest.spyOn(haccpPrinter, "printHaccpLabel")
+    .mockRejectedValue(new Error("Configurez d'abord un poste d'impression ΣIRIUS."));
+  global.fetch.mockResolvedValueOnce(reply({ job: { id: "job", label_id: 8, status: "pending", transport: "mobile" } }));
+  await act(async () => root.render(<HaccpLabelCapture savedRecord={record} kitchenMode kitchenToken="qr-token" />));
+  await click("imprimer avec le relais");
+  expect(host.textContent).toContain("choisissez une imprimante sur ce téléphone");
+  expect(button("imprimer cette étiquette").disabled).toBe(false);
+  await click("imprimer cette étiquette");
+  expect(relay).toHaveBeenCalledTimes(1);
+  expect(global.fetch.mock.calls[0][0]).toMatch(/\/impression\/mobile\/demandes$/);
+  expect(global.fetch.mock.calls[0][1].headers["X-Sirius-Cuisine"]).toBe("qr-token");
+  expect(button("imprimer avec le relais")).toBeUndefined();
+});
+
+test.each([409, 500])("an offline relay response (HTTP %s) only permits phone printing when refusal is confirmed", async (status) => {
+  const detail = "Le relais d'impression est hors ligne. Vérifiez qu'il est allumé et connecté.";
+  global.fetch.mockResolvedValueOnce({ ok: false, status, json: async () => ({ detail }) })
+    .mockResolvedValueOnce(reply({ job: { id: "job", label_id: 8, status: "pending", transport: "mobile" } }));
+  await act(async () => root.render(<HaccpLabelCapture savedRecord={record} kitchenMode kitchenToken="qr-token" />));
+  await click("imprimer avec le relais");
+  expect(host.querySelector('[role="alert"]').textContent).toContain(detail);
+  expect(button("imprimer cette étiquette").disabled).toBe(status !== 409);
+  if (status === 409) {
+    await click("imprimer cette étiquette");
+    expect(global.fetch.mock.calls[1][0]).toMatch(/\/impression\/mobile\/demandes$/);
+  } else {
+    expect(host.textContent).toContain("Demande non confirmée");
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  }
+});
+
+test("an unconfirmed relay request blocks choosing another printer until its state is checked", async () => {
+  jest.spyOn(haccpPrinter, "printHaccpLabel").mockRejectedValue(new Error("Connexion perdue"));
+  await act(async () => root.render(<HaccpLabelCapture savedRecord={record} kitchenMode kitchenToken="qr-token" />));
+  await click("imprimer avec le relais");
+  expect(host.textContent).toContain("Demande non confirmée");
+  expect(button("imprimer cette étiquette").disabled).toBe(true);
+  expect(global.fetch).not.toHaveBeenCalled();
 });
 
 test("kitchen mode shows temporary accepted-print feedback and resets without reloading", async () => {

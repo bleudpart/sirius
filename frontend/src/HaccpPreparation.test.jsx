@@ -117,13 +117,21 @@ test("list failures and retry are displayed before the preparation form", async 
   expect(host.textContent).not.toContain("Aucun produit de mise en place");
 });
 
-test("a QR preparation starts mobile printing automatically", async () => {
+test("a QR preparation lets the user choose a phone printer without setup", async () => {
   global.fetch = jest.fn(async (url) => url.endsWith("/mobile/demandes")
     ? reply({ job: { id: "job", label_id: 8, status: "pending", transport: "mobile" } })
     : reply(record));
-  await render({ kitchenToken: "qr-token", mobilePrinting: true });
+  await render({ kitchenToken: "qr-token" });
   await complete();
   await submit();
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  expect(print).not.toHaveBeenCalled();
+  expect(host.textContent).not.toContain("Impression lancée automatiquement.");
+  expect(button("imprimer avec le relais")).toBeDefined();
+  await act(async () => { await setLanguage("ta"); });
+  expect(host.textContent).toContain("நான் சரிபார்த்தேன்: இந்த லேபிளை அச்சிடவும்");
+  await act(async () => { await setLanguage("fr"); });
+  await click("imprimer cette étiquette");
   expect(global.fetch.mock.calls[1][0]).toMatch(/\/impression\/mobile\/demandes$/);
   expect(global.fetch.mock.calls[1][1].headers["X-Sirius-Cuisine"]).toBe("qr-token");
   expect(JSON.parse(global.fetch.mock.calls[1][1].body).reviewed).toBe(true);
@@ -159,7 +167,8 @@ test("a mise en place product can be corrected before saving and printing", asyn
   }));
   expect(payload.quantite).toBeUndefined();
   expect(host.textContent).toContain("DLC interne exacte");
-  expect(host.textContent).toContain("Impression lancée automatiquement.");
+  expect(print).not.toHaveBeenCalled();
+  await click("imprimer avec le relais");
   expect(print).toHaveBeenCalledTimes(1);
   expect(print).toHaveBeenCalledWith(8, "preparation", "qr-token");
 });

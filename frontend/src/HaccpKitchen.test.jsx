@@ -2,6 +2,11 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import HaccpKitchen, { dayLabel, kitchenReason } from "./HaccpKitchen";
 
+jest.mock("./HaccpPrinter", () => ({
+  ...jest.requireActual("./HaccpPrinter"),
+  HaccpPrinterStatus: () => null,
+}));
+
 global.IS_REACT_ACT_ENVIRONMENT = true;
 let host, root, oldFetch, oldCrypto, oldImageCapture;
 const button = (text) => [...host.querySelectorAll("button")].find((item) => item.textContent.includes(text) || item.getAttribute("aria-label") === text);
@@ -274,24 +279,18 @@ test("the shared photo screen analyses an opening and prints after review", asyn
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:photo");
 });
 
-test("QR mobile printing is optional, remembered locally and used for openings", async () => {
+test("QR openings offer phone and relay printing without a setup step", async () => {
   global.fetch = jest.fn(async (url) => url.endsWith("/mobile/demandes")
     ? reply({ job: { id: "job", label_id: 9, status: "pending", transport: "mobile" } })
     : reply(opened));
+  localStorage.setItem("sirius-cuisine-impression-mobile", "mobile");
   const props = { kitchenToken: "jeton-cuisine-0123456789", establishmentName: "Le Papillon" };
   await act(async () => root.render(<HaccpKitchen {...props} />));
-  const option = host.querySelector(".haccp-mobile-setup input");
-  expect(option.checked).toBe(false);
-  expect(host.textContent).toContain("AirPrint");
-  expect(host.textContent).toContain("DK-22205");
-  await act(async () => option.click());
-  expect(localStorage.getItem("sirius-cuisine-impression-mobile")).toBe("mobile");
-  await act(async () => root.render(<div />));
-  await act(async () => root.render(<HaccpKitchen {...props} />));
-  expect(host.querySelector(".haccp-mobile-setup input").checked).toBe(true);
+  expect(host.textContent).not.toContain("Configurer l’imprimante sur ce téléphone");
   await act(async () => button("Ouverture produit").click());
   await pickPhoto();
-  await act(async () => button("J’ai vérifié le produit, le lot et la DLC").click());
+  expect(button("imprimer avec le relais")).toBeDefined();
+  await act(async () => button("imprimer cette étiquette").click());
   expect(global.fetch.mock.calls[1][0]).toMatch(/\/impression\/mobile\/demandes$/);
   expect(host.textContent).toContain("Aperçu réservé");
 });
