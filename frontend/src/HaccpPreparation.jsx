@@ -68,6 +68,7 @@ export default function HaccpPreparation({ establishmentName, sessionReady, kitc
   const [listReload, setListReload] = useState(0);
   const [selected, setSelected] = useState("");
   const [newProduct, setNewProduct] = useState("");
+  const [printerSettingsOpen, setPrinterSettingsOpen] = useState(false);
   const attempt = useRef(null);
   const pending = useRef(false);
   const savingList = useRef(false);
@@ -465,6 +466,9 @@ export default function HaccpPreparation({ establishmentName, sessionReady, kitc
         </details>
       </details>}
     </>}
-    {!kitchenToken && <details><summary>Configurer l’imprimante (une seule fois)</summary><HaccpPrinter /></details>}
+    {!kitchenToken && <details onToggle={(event) => setPrinterSettingsOpen(event.currentTarget.open)}>
+      <summary>Configurer l’imprimante (une seule fois)</summary>
+      {printerSettingsOpen && <HaccpPrinter />}
+    </details>}
   </section>;
 }

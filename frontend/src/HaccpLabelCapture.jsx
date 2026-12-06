@@ -48,6 +48,7 @@ export default function HaccpLabelCapture({
   const [cameraReady, setCameraReady] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [cameraAttempt, setCameraAttempt] = useState(0);
+  const [printerSettingsOpen, setPrinterSettingsOpen] = useState(false);
   const captureId = useRef(null);
   const submitted = useRef(null);
   const previewRef = useRef(null);
@@ -388,7 +389,10 @@ export default function HaccpLabelCapture({
         : kitchenMode
         ? "Après le scan, vérifiez le produit, le lot et la date avant de confirmer l’impression. La température n’est pas mesurée."
         : "Analyse OpenAI, archivage sur le serveur. Aucun contrôle physique ou de température n’est certifié."}</p>
-      {!kitchenMode && !savedRecord && !result && <details><summary>Configurer l’imprimante (une seule fois)</summary><HaccpPrinter /></details>}
+      {!kitchenMode && !savedRecord && !result && <details onToggle={(event) => setPrinterSettingsOpen(event.currentTarget.open)}>
+        <summary>Configurer l’imprimante (une seule fois)</summary>
+        {printerSettingsOpen && <HaccpPrinter />}
+      </details>}
       {(preview || originalPhotoUrl) && <img src={preview || originalPhotoUrl} alt="Photo originale à relire avant validation" style={{ maxWidth: "100%", maxHeight: 500, objectFit: "contain" }} />}
       {cameraError && <p role="alert">{cameraError}</p>}
       {error && <p role="alert">{error}</p>}
