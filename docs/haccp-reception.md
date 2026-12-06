@@ -377,6 +377,16 @@ utilisation. Un retour positif de CUPS ne prouve pas la sortie papier.
 
 ### Liste partagee des preparations
 
+La page Cuisine affiche le **Dossier actif**, y compris dans Preparation.
+La liste se charge automatiquement ; un message distingue le chargement,
+une liste vide et une erreur, avec un bouton pour recharger en cas d'erreur.
+Les noms d'etablissement sont compares sans tenir compte des majuscules
+pour cette liste, dans le meme espace du chef. Une liste existante conserve
+son nom et sa version : aucun nouveau QR ni migration n'est necessaire.
+Si plusieurs anciennes listes ne different que par les majuscules,
+un conflit explicite demande au chef de les verifier ; elles ne sont
+ni fusionnees ni ecrasees automatiquement.
+
 Depuis la page Etiquettes, dans **Preparation**, le chef connecte ou un
 telephone utilisant le QR Cuisine peut creer et modifier la liste de son
 etablissement, une preparation par ligne. Avant de l'enregistrer, il

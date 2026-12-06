@@ -13,7 +13,7 @@ import access_gate
 import haccp_database
 import haccp_kitchen
 import routers.haccp as routes
-from models.haccp import EtiquetteHaccp
+from models.haccp import EtiquetteHaccp, HaccpPreparationList
 from routers.haccp_printing import make_haccp_print_router
 from tests.test_haccp_labels import extracted, picture
 from schemas.haccp_documents import DeliveryDocument
@@ -331,6 +331,79 @@ def test_liste_preparations_partagee_isolee_et_regle_confirmee(kitchen):
     _, replacement = create_link(client, "Autre restaurant")
     assert client.get(path, headers=headers, params=params).status_code == 401
     assert client.get(path, headers=replacement, params={"restaurant_name": "Autre restaurant"}).json() == empty
+
+
+def test_liste_preparations_retrouve_la_casse_du_chef_sans_changer_le_qr(kitchen):
+    client = kitchen.client
+    link, headers = create_link(client, "Le Papillon")
+    path = "/api/haccp/preparations/liste"
+    payload = {
+        "restaurant_name": "Le papillon", "version": 0, "noms": ["Soupe"],
+        "duree_heures": 72, "reference_pms": "PMS en vigueur", "regle_confirmee": True,
+    }
+    saved = client.put(path, headers=CHEF, json=payload)
+    assert saved.status_code == 200, saved.text
+    params = {"restaurant_name": "Le Papillon"}
+    assert client.get(path, headers=headers, params=params).json() == saved.json()
+    assert client.get(path, headers=headers, params={"restaurant_name": "LE PAPILLON"}).json() == saved.json()
+    assert client.get(path, headers={"x-test-user": "autre"}, params=params).json()["noms"] == []
+    assert client.get(path, headers=headers, params={"restaurant_name": "Autre restaurant"}).status_code == 403
+    assert client.put(path, headers=headers, json={**payload, **params}).status_code == 409
+    changed = client.put(path, headers=headers, json={**payload, **params, "version": 1, "noms": ["Soupe", "Sauce"]})
+    assert changed.status_code == 200, changed.text
+    assert client.get(path, headers=CHEF, params={"restaurant_name": "Le papillon"}).json() == changed.json()
+    fabrication = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(minutes=1)
+    preparation = {
+        "capture_id": str(uuid.uuid4()), "nom_produit": "Soupe", "operateur": "Cuisine",
+        **params, "date_fabrication": fabrication.isoformat(), "duree_conservation_heures": 72,
+        "conditions_conservation": "Voir le PMS", "justification_duree": "PMS en vigueur",
+        "regle_confirmee": True, "liste_version": 2,
+    }
+    record = client.post("/api/haccp/preparations", headers=headers, json=preparation)
+    assert record.status_code == 201, record.text
+    assert client.post("/api/haccp/preparations", headers=headers, json={
+        **preparation, "capture_id": str(uuid.uuid4()), "liste_version": 1,
+    }).status_code == 412
+    assert client.get("/api/haccp/cuisine/lien", headers=CHEF).json() == link
+    with Session(haccp_database.get_engine()) as db:
+        assert db.query(HaccpPreparationList).count() == 1
+        assert db.query(HaccpPreparationList).one().restaurant_name == "Le papillon"
+
+
+def test_listes_anciennes_ambigues_ne_sont_ni_fusionnees_ni_ecrasees(kitchen):
+    client = kitchen.client
+    _, headers = create_link(client, "Le Papillon")
+    with Session(haccp_database.get_engine()) as db:
+        for name, product in (("Le papillon", "Soupe"), ("Le Papillon", "Sauce")):
+            db.add(HaccpPreparationList(scope_key="user:chef", restaurant_name=name,
+                version=1, noms=[product], duree_heures=72, reference_pms="PMS",
+                regles={}, updated_at=datetime.now(timezone.utc).replace(tzinfo=None)))
+        db.commit()
+    path = "/api/haccp/preparations/liste"
+    response = client.get(path, headers=headers, params={"restaurant_name": "Le Papillon"})
+    assert response.status_code == 409
+    assert "Plusieurs listes" in response.json()["detail"]
+    assert client.put(path, headers=headers, json={
+        "restaurant_name": "Le Papillon", "version": 1, "noms": ["Nouveau"],
+        "duree_heures": 72, "reference_pms": "PMS", "regle_confirmee": True,
+    }).status_code == 409
+    with Session(haccp_database.get_engine()) as db:
+        assert sorted(row.noms for row in db.query(HaccpPreparationList)) == [["Sauce"], ["Soupe"]]
+
+
+def test_creation_concurrente_de_variantes_de_casse_ne_duplique_pas_la_liste(kitchen):
+    from concurrent.futures import ThreadPoolExecutor
+
+    payload = {"version": 0, "noms": ["Soupe"], "duree_heures": 72,
+               "reference_pms": "PMS", "regle_confirmee": True}
+    def create(name):
+        return kitchen.client.put("/api/haccp/preparations/liste", headers=CHEF,
+                                  json={**payload, "restaurant_name": name})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(create, ("Le papillon", "Le Papillon")))
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    with Session(haccp_database.get_engine()) as db:
+        assert db.query(HaccpPreparationList).count() == 1
 
 
 def test_liste_preparations_ne_perd_pas_une_modification_concurrente(kitchen):

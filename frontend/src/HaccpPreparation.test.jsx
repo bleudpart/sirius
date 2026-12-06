@@ -95,6 +95,28 @@ test("preparation never starts the camera or sends anything before a product is 
   expect(global.fetch).not.toHaveBeenCalled();
 });
 
+test("preparation distinguishes a loading list from an empty list", async () => {
+  let resolveList;
+  global.fetch = jest.fn(() => new Promise((resolve) => { resolveList = resolve; }));
+  await act(async () => root.render(<HaccpPreparation establishmentName="Le Papillon" sessionReady />));
+  expect(host.textContent).toContain("Chargement de la mise en place");
+  expect(host.textContent).not.toContain("Aucun produit de mise en place");
+  await act(async () => resolveList(reply({ version: 0, noms: [], duree_heures: null, reference_pms: "", regles: {} })));
+  expect(host.textContent).not.toContain("Chargement de la mise en place");
+  expect(host.textContent).toContain("Aucun produit de mise en place enregistré pour Le Papillon");
+});
+
+test("list failures and retry are displayed before the preparation form", async () => {
+  global.fetch = jest.fn(async () => ({ ok: false, status: 409,
+    json: async () => ({ detail: "Plusieurs listes existent pour cet établissement." }) }));
+  await act(async () => root.render(<HaccpPreparation establishmentName="Le Papillon" sessionReady />));
+  const alert = host.querySelector('[role="alert"]');
+  expect(alert.textContent).toContain("Plusieurs listes");
+  expect(alert.compareDocumentPosition(host.querySelector("form")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(button("Recharger la liste")).toBeDefined();
+  expect(host.textContent).not.toContain("Aucun produit de mise en place");
+});
+
 test("a QR preparation starts mobile printing automatically", async () => {
   global.fetch = jest.fn(async (url) => url.endsWith("/mobile/demandes")
     ? reply({ job: { id: "job", label_id: 8, status: "pending", transport: "mobile" } })

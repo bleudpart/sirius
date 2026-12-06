@@ -344,6 +344,17 @@ export default function HaccpPreparation({ establishmentName, sessionReady, kitc
     {!result && <>
       <p>Vérifiez le produit choisi, puis appuyez sur « Calculer la DLC et générer l’étiquette ».</p>
     </>}
+    {sessionReady && establishmentName.trim() && <>
+      {!list && !listError && <p role="status">Chargement de la mise en place…</p>}
+      {list?.noms.length === 0 && <p role="status">
+        Aucun produit de mise en place enregistré pour {establishmentName}.
+        Ajoutez-les dans « Modifier la mise en place de la carte ».
+      </p>}
+      {listError && <p role="alert">{listError}</p>}
+      {listError && <button type="button" onClick={() => {
+        setListReload((current) => current + 1);
+      }}>Recharger la liste</button>}
+    </>}
     {(!sessionReady || !establishmentName.trim()) && <p role="status">Attendez l’ouverture du dossier de l’établissement ou vérifiez le restaurant actif.</p>}
     {!result && <form onSubmit={save}>
       <fieldset className="haccp-capture-fields" disabled={busy || !sessionReady || !establishmentName.trim()}>
@@ -399,10 +410,6 @@ export default function HaccpPreparation({ establishmentName, sessionReady, kitc
       <button type="button" disabled={busy || printing} onClick={reset}>Nouvelle préparation</button>
     </>}
     {sessionReady && establishmentName.trim() && <>
-      {listError && <p role="alert">{listError}</p>}
-      {listError && <button type="button" onClick={() => {
-        setListReload((current) => current + 1);
-      }}>Recharger la liste</button>}
       {list && <details className="haccp-preparation-list">
         <summary>Modifier la mise en place de la carte</summary>
         <fieldset className="haccp-capture-fields" disabled={listBusy}>

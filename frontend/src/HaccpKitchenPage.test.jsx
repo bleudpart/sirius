@@ -52,6 +52,25 @@ test("a saved token restores the link when the home-screen icon opens /cuisine",
   expect(global.fetch.mock.calls[0][1].headers).toEqual({ "X-Sirius-Cuisine": TOKEN });
 });
 
+test("the active kitchen folder stays visible and preparation loads its product list automatically", async () => {
+  window.history.replaceState(null, "", `/cuisine#k=${TOKEN}`);
+  global.fetch = jest.fn(async (url) => url.includes("/cuisine/session")
+    ? reply({ restaurant_name: "Le Papillon" })
+    : reply({ version: 1, noms: ["Soupe TEST", "Sauce TEST"], duree_heures: 72, reference_pms: "PMS test", regles: {} }));
+  await act(async () => root.render(<HaccpKitchenPage />));
+  const folder = () => host.querySelector('[aria-label="Dossier actif Cuisine"]');
+  expect(folder().textContent).toContain("Le Papillon");
+  const preparation = [...host.querySelectorAll("button")].find((item) => item.textContent === "PRÉPARATION");
+  await act(async () => preparation.click());
+  expect(folder().textContent).toContain("Le Papillon");
+  const [url, options] = global.fetch.mock.calls.find(([path]) => path.includes("/preparations/liste"));
+  expect(new URL(url).searchParams.get("restaurant_name")).toBe("Le Papillon");
+  expect(options.headers["X-Sirius-Cuisine"]).toBe(TOKEN);
+  expect([...host.querySelectorAll("select option")].map((option) => option.value)).toEqual(
+    expect.arrayContaining(["Soupe TEST", "Sauce TEST"]));
+  expect(global.fetch.mock.calls.every(([, opts]) => !opts.method || opts.method === "GET")).toBe(true);
+});
+
 test("scanning a QR in an already open cuisine tab activates its token without login", async () => {
   global.fetch = jest.fn(async () => reply({ restaurant_name: "TEST FICTIF" }));
   await act(async () => root.render(<HaccpKitchenPage />));

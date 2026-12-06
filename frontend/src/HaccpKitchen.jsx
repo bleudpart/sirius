@@ -343,6 +343,10 @@ export default function HaccpKitchen({ establishmentName = "", onCaptureSaved, o
 
   const ok = result?.conforme_reception;
   return <section ref={section} className="haccp-ui haccp-simple" aria-label="Cuisine — photo des étiquettes">
+    {!!establishmentName.trim() && <header className="haccp-card haccp-establishment" aria-label="Dossier actif Cuisine">
+      <p className="haccp-kicker">Dossier actif</p>
+      <p className="haccp-establishment-name" translate="no">{establishmentName}</p>
+    </header>}
     {view === "camera" && !openingResult && <>
       <div className="haccp-simple-modes" role="group" aria-label="Type d’opération">
         <button type="button" disabled={busy} aria-pressed={source === "etiquette"} onClick={() => { setSource("etiquette"); setResult(null); }}>

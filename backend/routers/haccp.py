@@ -338,24 +338,35 @@ def make_haccp_router(
         restaurant = restaurant_name.strip()
         _restaurant_slug(restaurant)
         kitchen = getattr(request.state, "haccp_kitchen", None)
-        if kitchen is not None and restaurant != kitchen["restaurant_name"]:
+        if kitchen is not None and restaurant.casefold() != kitchen["restaurant_name"].casefold():
             raise HTTPException(403, "La liste demandee ne correspond pas a l'etablissement du QR Cuisine.")
         return restaurant
 
-    def lock_preparation_list(db: Session, scope: str, body: PreparationCreate) -> None:
-        # L'UPDATE sans changement verrouille les ecritures SQLite jusqu'au commit de la preparation.
-        changed = db.execute(update(HaccpPreparationList).where(
+    def load_preparation_list(
+        db: Session, scope: str, restaurant: str, *, lock: bool = False,
+    ) -> HaccpPreparationList | None:
+        filters = (
             HaccpPreparationList.scope_key == scope,
-            HaccpPreparationList.restaurant_name == body.restaurant_name,
-            HaccpPreparationList.version == body.liste_version,
-        ).values(version=HaccpPreparationList.version))
-        if changed.rowcount != 1:
+            func.haccp_casefold(HaccpPreparationList.restaurant_name) == restaurant.casefold(),
+        )
+        if lock:
+            # Verrou SQLite avant la recherche, même si aucune liste n'existe encore.
+            db.execute(update(HaccpPreparationList).where(*filters).values(version=HaccpPreparationList.version))
+        rows = db.scalars(select(HaccpPreparationList).where(*filters).limit(2)
+                          .execution_options(populate_existing=True)).all()
+        if len(rows) > 1:
+            raise HTTPException(409, "Plusieurs listes existent pour cet établissement avec des majuscules différentes. "
+                                "Le chef doit les vérifier avant de continuer.")
+        return rows[0] if rows else None
+
+    def lock_preparation_list(db: Session, scope: str, body: PreparationCreate) -> None:
+        row = load_preparation_list(db, scope, body.restaurant_name, lock=True)
+        if row is None or row.version != body.liste_version:
             db.rollback()
             raise HTTPException(412, "La liste des préparations a changé. Rechargez-la et vérifiez la règle.")
-        row = db.get(HaccpPreparationList, (scope, body.restaurant_name))
-        rule = (row.regles or {}).get(body.nom_produit) if row is not None else None
-        hours = rule["heures"] if rule else (row.duree_heures if row is not None else None)
-        if (row is None or body.nom_produit not in row.noms
+        rule = (row.regles or {}).get(body.nom_produit)
+        hours = rule["heures"] if rule else row.duree_heures
+        if (body.nom_produit not in row.noms
                 or body.duree_conservation_heures != hours
                 or body.justification_duree != row.reference_pms):
             db.rollback()
@@ -374,7 +385,7 @@ def make_haccp_router(
             )
             return response.json()
         try:
-            row = db.get(HaccpPreparationList, (scope, restaurant))
+            row = load_preparation_list(db, scope, restaurant)
             return {
                 "version": row.version if row else 0,
                 "noms": row.noms if row else [],
@@ -404,12 +415,16 @@ def make_haccp_router(
             "version": body.version + 1, "updated_at": datetime.now(timezone.utc).replace(tzinfo=None),
         }
         try:
+            row = load_preparation_list(db, scope, restaurant, lock=True)
             if body.version == 0:
+                if row is not None:
+                    db.rollback()
+                    raise HTTPException(409, "La liste a change sur un autre appareil. Copiez vos modifications puis rechargez.")
                 db.add(HaccpPreparationList(scope_key=scope, restaurant_name=restaurant, **values))
             else:
                 changed = db.execute(update(HaccpPreparationList).where(
                     HaccpPreparationList.scope_key == scope,
-                    HaccpPreparationList.restaurant_name == restaurant,
+                    HaccpPreparationList.restaurant_name == (row.restaurant_name if row else restaurant),
                     HaccpPreparationList.version == body.version,
                 ).values(**values))
                 if changed.rowcount != 1:
