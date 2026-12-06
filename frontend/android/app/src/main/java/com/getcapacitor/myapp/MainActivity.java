@@ -1,6 +1,8 @@
 package fr.sirius_assistant.app;
 
 import android.content.pm.PackageManager;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.SystemClock;
 import android.os.Bundle;
 import android.view.WindowManager;
@@ -19,6 +21,24 @@ public class MainActivity extends BridgeActivity {
 		registerPlugin(SiriusHaccpPrinterPlugin.class);
 		super.onCreate(savedInstanceState);
 		getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+		openKitchen(getIntent());
+	}
+
+	@Override
+	public void onNewIntent(Intent intent) {
+		super.onNewIntent(intent);
+		setIntent(intent);
+		openKitchen(intent);
+	}
+
+	private void openKitchen(Intent intent) {
+		Uri uri = intent == null ? null : intent.getData();
+		if (uri == null || !Intent.ACTION_VIEW.equals(intent.getAction())
+				|| !"sirius-cuisine".equals(uri.getScheme()) || !"cuisine".equals(uri.getHost())
+				|| (uri.getPath() != null && !uri.getPath().isEmpty() && !"/".equals(uri.getPath()))) return;
+		String token = uri.getQueryParameter("k");
+		if (token == null || !token.matches("[A-Za-z0-9_-]{20,200}")) return;
+		getBridge().getWebView().loadUrl(getBridge().getLocalUrl() + "/cuisine#k=" + token);
 	}
 
 	@Override

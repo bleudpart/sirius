@@ -1,11 +1,11 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Capacitor, registerPlugin } from "@capacitor/core";
-import HaccpPrinter, { printHaccpLabel } from "./HaccpPrinter";
+import HaccpPrinter, { AndroidHaccpPrinter, printHaccpLabel, printKitchenAndroidLabel } from "./HaccpPrinter";
 
 jest.mock("@capacitor/core", () => ({
   Capacitor: { getPlatform: jest.fn(() => "android"), isPluginAvailable: jest.fn(() => true) },
-  registerPlugin: jest.fn(() => ({ getConfig: jest.fn(), configure: jest.fn(), printTest: jest.fn(), requestNetworkAccess: jest.fn() })),
+  registerPlugin: jest.fn(() => ({ getConfig: jest.fn(), configure: jest.fn(), printTest: jest.fn(), printJob: jest.fn(), checkStatus: jest.fn(), requestNetworkAccess: jest.fn() })),
 }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const plugin = registerPlugin.mock.results[0].value;
@@ -90,4 +90,42 @@ test("enabled native printing does not fall back to Windows after a server error
   await expect(printHaccpLabel(8)).rejects.toThrow("Serveur indisponible");
   expect(global.fetch).toHaveBeenCalledTimes(1);
   expect(global.fetch.mock.calls[0][0]).toMatch(/\/android\/demandes$/);
+});
+
+test("kitchen verifies the saved Brother without printing and reports failure instead of stale success", async () => {
+  plugin.getConfig.mockResolvedValue({ ...config, statusCheck: true });
+  plugin.checkStatus.mockResolvedValueOnce({ connected: true }).mockRejectedValueOnce(new Error("Hors ligne"));
+  await act(async () => root.render(<AndroidHaccpPrinter kitchenMode />));
+  const check = () => [...host.querySelectorAll("button")].find((item) => item.textContent.includes("Vérifier la connexion"));
+  await act(async () => check().click());
+  expect(host.textContent).toContain("Brother connectée lors de la vérification");
+  expect(plugin.printTest).not.toHaveBeenCalled();
+  expect(global.fetch).not.toHaveBeenCalled();
+  await act(async () => check().click());
+  expect(host.textContent).not.toContain("Brother connectée lors");
+  expect(host.querySelector('[role="alert"]').textContent).toContain("Hors ligne");
+});
+
+test("QR Android printing sends the token at every step and never retries natively", async () => {
+  const job = { id: "job-id", labelId: 8, operation: "preparation" };
+  plugin.getConfig.mockResolvedValue({ ...config, preparationLabels: true, statusCheck: true });
+  plugin.checkStatus.mockResolvedValue({ connected: true });
+  plugin.printJob.mockResolvedValue({ accepted: true });
+  const response = (value) => ({ ok: true, json: async () => value });
+  global.fetch.mockResolvedValueOnce(response({ id: job.id, transport: "android", status: "pending" }))
+    .mockResolvedValueOnce(response({ job }))
+    .mockResolvedValueOnce(response({ id: job.id, transport: "android", status: "accepted" }));
+  expect((await printKitchenAndroidLabel(8, "preparation", "qr-token")).status).toBe("accepted");
+  expect(global.fetch).toHaveBeenCalledTimes(3);
+  expect(global.fetch.mock.calls.every(([, options]) => options.headers["X-Sirius-Cuisine"] === "qr-token")).toBe(true);
+  expect(plugin.printJob).toHaveBeenCalledTimes(1);
+});
+
+test("an inaccessible Brother is rejected before creating an Android job", async () => {
+  plugin.getConfig.mockResolvedValue({ ...config, statusCheck: true });
+  plugin.checkStatus.mockRejectedValue(new Error("Brother hors ligne"));
+  await expect(printKitchenAndroidLabel(8, "ouverture", "qr-token"))
+    .rejects.toMatchObject({ message: "Brother hors ligne", noPrintStarted: true });
+  expect(global.fetch).not.toHaveBeenCalled();
+  expect(plugin.printJob).not.toHaveBeenCalled();
 });

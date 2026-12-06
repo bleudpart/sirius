@@ -342,8 +342,21 @@ Cet etat concerne le relais Raspberry ou PC, pas l'impression directe depuis
 le telephone. Le navigateur ne detecte pas la Brother du telephone avant le
 dialogue d'impression.
 
+Sur Android, installer l'APK ΣIRIUS mis a jour puis ouvrir le QR dans Chrome
+et choisir « Ouvrir dans l'application ΣIRIUS ». Dans Cuisine, enregistrer
+une fois l'adresse IP locale de la Brother, puis choisir « Verifier la
+connexion Brother » : ce controle ne produit aucune etiquette. Le telephone
+doit etre sur le meme Wi-Fi, sans VPN ni isolation des appareils.
+« Connectee » indique uniquement que le modele et son etat ont repondu lors
+de cette verification ; ce n'est pas une garantie de sortie papier.
+L'ouverture ou preparation relue peut ensuite etre imprimee directement avec
+la Brother depuis l'application, ou envoyee au relais par le bouton distinct.
+Une erreur ou confirmation perdue ne lance jamais une autre impression
+automatiquement : verifier le papier et le registre avant toute autre action.
+L'APK de test debug ne remplace pas une installation signee avec une autre cle.
+
 Pour une ouverture ou preparation valide, relire la fiche puis choisir
-« Imprimer cette etiquette ». Apres verification de
+sur le navigateur « Imprimer cette etiquette ». Apres verification de
 l'apercu, cliquer sur « Choisir l'imprimante et imprimer » :
 le dialogue du telephone permet de selectionner la Brother, sans connexion au
 compte chef. Le relais reste une autre option, mais aucune preparation du QR

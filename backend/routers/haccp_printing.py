@@ -553,14 +553,25 @@ def make_haccp_print_router(
             raise HTTPException(409, "L'impression Android directe utilise le serveur du registre, pas le relais PC.")
         return _actor(request, scope)
 
-    def android_job(db: Session, scope: str, actor: str, job_id: uuid.UUID, device_id: uuid.UUID) -> HaccpPrintJob:
-        job = db.scalar(select(HaccpPrintJob).join(
+    def android_restaurant(request: Request) -> str | None:
+        kitchen = getattr(request.state, "haccp_kitchen", None)
+        return kitchen["restaurant_name"] if kitchen is not None else None
+
+    def android_job(db: Session, scope: str, actor: str, job_id: uuid.UUID, device_id: uuid.UUID,
+                    restaurant: str | None) -> HaccpPrintJob:
+        statement = select(HaccpPrintJob).join(
             HaccpAndroidPrintTarget, HaccpAndroidPrintTarget.job_id == HaccpPrintJob.id,
+        ).join(
+            EtiquetteHaccp, EtiquetteHaccp.id == HaccpPrintJob.label_id,
         ).where(
             HaccpPrintJob.id == str(job_id), HaccpPrintJob.scope_key == scope,
+            EtiquetteHaccp.scope_key == scope,
             HaccpAndroidPrintTarget.device_id == str(device_id),
             HaccpAndroidPrintTarget.actor_id == actor,
-        ))
+        )
+        if restaurant is not None:
+            statement = statement.where(EtiquetteHaccp.restaurant_name == restaurant)
+        job = db.scalar(statement)
         if job is None:
             raise HTTPException(404, "Demande directe introuvable pour cet utilisateur et ce telephone.")
         return job
@@ -574,7 +585,7 @@ def make_haccp_print_router(
         if not body.reviewed:
             raise HTTPException(422, "Relisez le produit, les dates et les conditions avant impression.")
         with database_errors(db):
-            row = _valid_label(db, scope, body.label_id)
+            row = _valid_label(db, scope, body.label_id, android_restaurant(request))
             existing = db.scalar(select(HaccpPrintJob).where(
                 HaccpPrintJob.scope_key == scope, HaccpPrintJob.label_id == row.id,
             ))
@@ -605,11 +616,12 @@ def make_haccp_print_router(
     ) -> dict:
         actor = android_only(request, scope)
         with database_errors(db):
-            job = android_job(db, scope, actor, job_id, body.device_id)
+            restaurant = android_restaurant(request)
+            job = android_job(db, scope, actor, job_id, body.device_id, restaurant)
             if job.status != "pending":
                 return {"job": None, "state": _job_response(job, "android")}
             try:
-                row = _valid_label(db, scope, job.label_id)
+                row = _valid_label(db, scope, job.label_id, restaurant)
                 payload = _android_payload(row, job.id)
             except HTTPException as error:
                 db.execute(update(HaccpPrintJob).where(
@@ -633,7 +645,7 @@ def make_haccp_print_router(
     ) -> dict:
         actor = android_only(request, scope)
         with database_errors(db):
-            job = android_job(db, scope, actor, job_id, body.device_id)
+            job = android_job(db, scope, actor, job_id, body.device_id, android_restaurant(request))
             if job.status in {"accepted", "uncertain"}:
                 return _job_response(job, "android")
             if job.status != "claimed":

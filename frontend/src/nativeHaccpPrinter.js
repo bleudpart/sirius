@@ -19,13 +19,23 @@ export function validateAndroidPrinter(config) {
 }
 
 export async function printAndroidLabel(labelId, request, operation = "ouverture") {
-  if (!hasAndroidHaccpPrinter()) throw new Error("Pont Brother absent : une nouvelle compilation Android est nécessaire.");
-  const config = validateAndroidPrinter(await androidHaccpPrinter.getConfig());
-  if (!config.enabled) throw new Error("Configurez et activez d’abord l’imprimante Android.");
-  if (operation === "preparation" && config.preparationLabels !== true) {
-    throw new Error("Cette version Android ne gère pas les étiquettes de préparation. Installez l’APK mis à jour.");
+  let config;
+  try {
+    if (!hasAndroidHaccpPrinter()) throw new Error("Pont Brother absent : une nouvelle compilation Android est nécessaire.");
+    config = validateAndroidPrinter(await androidHaccpPrinter.getConfig());
+    if (!config.enabled) throw new Error("Configurez et activez d’abord l’imprimante Android.");
+    if (operation === "preparation" && config.preparationLabels !== true) {
+      throw new Error("Cette version Android ne gère pas les étiquettes de préparation. Installez l’APK mis à jour.");
+    }
+    if (config.networkGranted === false) throw new Error("Autorisez l’accès au réseau local dans la configuration Android avant impression.");
+    if (config.statusCheck && (await androidHaccpPrinter.checkStatus())?.connected !== true) {
+      throw new Error("État Brother non confirmé. Aucune impression lancée.");
+    }
+  } catch (failure) {
+    const error = new Error(failure.message);
+    error.noPrintStarted = true;
+    throw error;
   }
-  if (config.networkGranted === false) throw new Error("Autorisez l’accès au réseau local dans la configuration Android avant impression.");
   const identity = { device_id: config.deviceId };
   const state = await request("/android/demandes", { ...identity, label_id: labelId, reviewed: true });
   if (state.transport !== "android" || state.status !== "pending") return state;

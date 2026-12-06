@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Camera, LoaderCircle, RotateCcw, X } from "lucide-react";
+import { Capacitor } from "@capacitor/core";
 import HaccpKitchen from "./HaccpKitchen";
 import HaccpKitchenInstall from "./HaccpKitchenInstall";
 import { API_BASE_URL } from "./lib/api";
@@ -66,7 +67,13 @@ export default function HaccpKitchenPage() {
         <RotateCcw size={22} aria-hidden="true" />Encore
       </button>}
     </div>}
-    {state.status === "ready" && <HaccpKitchenInstall />}
+    {state.status === "ready" && Capacitor.getPlatform() === "web" && <HaccpKitchenInstall />}
+    {state.status === "ready" && Capacitor.getPlatform() === "web" && /Android/i.test(navigator.userAgent)
+      && <p className="haccp-kitchen-page-message">
+        <a href={`intent://cuisine?k=${token}#Intent;scheme=sirius-cuisine;package=fr.sirius_assistant.app;end`}>
+          Ouvrir dans l’application ΣIRIUS pour vérifier la Brother
+        </a>
+      </p>}
     {state.status === "ready" && <HaccpKitchen
       key={token}
       kitchenToken={token}

@@ -4978,5 +4978,15 @@
   "J’ai vérifié : imprimer cette étiquette": "I checked: print this label",
   "J’ai vérifié : imprimer avec le relais": "I checked: print using the relay",
   "J’ai vérifié le produit, le lot et la DLC — imprimer avec le relais": "I checked the product, batch and use-by date — print using the relay",
-  "Choisir l’imprimante et imprimer": "Choose the printer and print"
+  "Choisir l’imprimante et imprimer": "Choose the printer and print",
+  "Ouvrir dans l’application ΣIRIUS pour vérifier la Brother": "Open in the ΣIRIUS app to check the Brother",
+  "Le téléphone peut aussi imprimer sans ce relais. Le navigateur ne vérifie pas la connexion de la Brother.": "The phone can also print without this relay. The browser cannot check the Brother connection.",
+  "Enregistrer la Brother": "Save the Brother printer",
+  "Brother enregistrée sur ce téléphone.": "Brother printer saved on this phone.",
+  "Vérifier la connexion Brother": "Check Brother connection",
+  "Connexion Brother non vérifiée.": "Brother connection not checked.",
+  "Rouleau DK-22205 · étiquette 62 × 50 mm.": "DK-22205 roll · 62 × 50 mm label.",
+  "Même Wi-Fi que la Brother, sans VPN. Vérifiez le papier avant de coller l’étiquette.": "Use the same Wi-Fi as the Brother, without a VPN. Check the paper before applying the label.",
+  "Brother connectée lors de la vérification. Vérifiez aussi la sortie papier.": "Brother connected when checked. Also check the paper output.",
+  "J’ai vérifié : imprimer avec la Brother": "I checked: print with the Brother"
 }

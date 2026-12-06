@@ -4978,5 +4978,15 @@
   "J’ai vérifié : imprimer cette étiquette": "நான் சரிபார்த்தேன்: இந்த லேபிளை அச்சிடவும்",
   "J’ai vérifié : imprimer avec le relais": "நான் சரிபார்த்தேன்: ரிலே மூலம் அச்சிடவும்",
   "J’ai vérifié le produit, le lot et la DLC — imprimer avec le relais": "பொருள், தொகுதி மற்றும் பயன்பாட்டுக் கடைசி தேதியைச் சரிபார்த்தேன் — ரிலே மூலம் அச்சிடவும்",
-  "Choisir l’imprimante et imprimer": "அச்சுப்பொறியைத் தேர்ந்தெடுத்து அச்சிடவும்"
+  "Choisir l’imprimante et imprimer": "அச்சுப்பொறியைத் தேர்ந்தெடுத்து அச்சிடவும்",
+  "Ouvrir dans l’application ΣIRIUS pour vérifier la Brother": "Brother இணைப்பைச் சரிபார்க்க ΣIRIUS செயலியில் திறக்கவும்",
+  "Le téléphone peut aussi imprimer sans ce relais. Le navigateur ne vérifie pas la connexion de la Brother.": "இந்த ரிலே இல்லாமலும் தொலைபேசியில் அச்சிடலாம். உலாவியால் Brother இணைப்பைச் சரிபார்க்க முடியாது.",
+  "Enregistrer la Brother": "Brother அச்சுப்பொறியைச் சேமிக்கவும்",
+  "Brother enregistrée sur ce téléphone.": "Brother அச்சுப்பொறி இந்தத் தொலைபேசியில் சேமிக்கப்பட்டது.",
+  "Vérifier la connexion Brother": "Brother இணைப்பைச் சரிபார்க்கவும்",
+  "Connexion Brother non vérifiée.": "Brother இணைப்பு சரிபார்க்கப்படவில்லை.",
+  "Rouleau DK-22205 · étiquette 62 × 50 mm.": "DK-22205 சுருள் · 62 × 50 mm லேபிள்.",
+  "Même Wi-Fi que la Brother, sans VPN. Vérifiez le papier avant de coller l’étiquette.": "Brother உடன் அதே Wi-Fi பயன்படுத்தவும்; VPN வேண்டாம். லேபிளை ஒட்டுமுன் காகிதத்தைச் சரிபார்க்கவும்.",
+  "Brother connectée lors de la vérification. Vérifiez aussi la sortie papier.": "சரிபார்த்தபோது Brother இணைந்திருந்தது. அச்சிடப்பட்ட காகிதத்தையும் சரிபார்க்கவும்.",
+  "J’ai vérifié : imprimer avec la Brother": "நான் சரிபார்த்தேன்: Brother மூலம் அச்சிடவும்"
 }

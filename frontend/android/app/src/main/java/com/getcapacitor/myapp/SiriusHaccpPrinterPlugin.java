@@ -83,6 +83,7 @@ public class SiriusHaccpPrinterPlugin extends Plugin {
         result.put("heightMm", 50);
         result.put("networkGranted", networkGranted());
         result.put("preparationLabels", true);
+        result.put("statusCheck", true);
         return result;
     }
 
@@ -124,6 +125,75 @@ public class SiriusHaccpPrinterPlugin extends Plugin {
 
     @PluginMethod public void printJob(PluginCall call) { begin(call, false); }
     @PluginMethod public void printTest(PluginCall call) { begin(call, true); }
+
+    private String readyPrinterIp() {
+        if (!foreground || getActivity() == null || getActivity().isFinishing()) {
+            throw new IllegalStateException("Gardez ΣIRIUS au premier plan.");
+        }
+        if (!prefs.getBoolean("enabled", false)) throw new IllegalStateException("Configurez d'abord la Brother.");
+        if (!networkGranted()) throw new IllegalStateException("Permission reseau local Android refusee.");
+        ConnectivityManager network = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+        NetworkCapabilities capabilities = network.getNetworkCapabilities(network.getActiveNetwork());
+        if (capabilities == null || !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                || capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+            throw new IllegalStateException("Connectez ce telephone au Wi-Fi de l'imprimante (sans VPN).");
+        }
+        return HaccpPrinterRules.privateIpv4(prefs.getString("ip", ""));
+    }
+
+    private void verifyPrinter(PrinterDriver driver) {
+        GetStatusResult state = driver.getPrinterStatus();
+        if (state.getError().getCode() != GetStatusError.ErrorCode.NoError || state.getPrinterStatus() == null) {
+            throw new IllegalStateException("Etat Brother inaccessible : " + state.getError().getCode());
+        }
+        if (state.getPrinterStatus().getModel() != PrinterModel.QL_820NWB) {
+            throw new IllegalStateException("Modele physique non autorise : Brother QL-820NWBc / QL-820NWB requis.");
+        }
+        if (state.getPrinterStatus().getErrorCode() != PrinterStatus.ErrorCode.NoError) {
+            throw new IllegalStateException("Etat imprimante : " + state.getPrinterStatus().getErrorCode());
+        }
+    }
+
+    @PluginMethod public void checkStatus(PluginCall call) {
+        if (!busy.compareAndSet(false, true)) { call.reject("Imprimante occupee."); return; }
+        try {
+            String ip = readyPrinterIp();
+            worker.execute(() -> {
+                AtomicBoolean finished = new AtomicBoolean();
+                ScheduledFuture<?> deadline = watchdog.schedule(() -> {
+                    if (finished.compareAndSet(false, true)) call.reject("Brother inaccessible : delai depasse.");
+                }, 20, TimeUnit.SECONDS);
+                PrinterDriver driver = null;
+                try {
+                    PrinterDriverGenerateResult opened = PrinterDriverGenerator.openChannel(Channel.newWifiChannel(ip));
+                    if (opened.getError().getCode() != OpenChannelError.ErrorCode.NoError) {
+                        throw new IllegalStateException("Connexion Brother : " + opened.getError().getCode());
+                    }
+                    driver = opened.getDriver();
+                    if (!foreground || finished.get()) throw new IllegalStateException("Verification interrompue.");
+                    verifyPrinter(driver);
+                    if (!foreground) throw new IllegalStateException("Verification interrompue.");
+                    if (finished.compareAndSet(false, true)) {
+                        JSObject result = new JSObject();
+                        result.put("connected", true);
+                        call.resolve(result);
+                    }
+                } catch (Exception error) {
+                    if (finished.compareAndSet(false, true)) {
+                        call.reject(error.getMessage() == null ? "Etat Brother inaccessible." : error.getMessage());
+                    }
+                } finally {
+                    deadline.cancel(false);
+                    try { if (driver != null) driver.closeChannel(); }
+                    catch (Exception error) { Log.w("SiriusHaccpPrinter", "Fermeture de la connexion Brother non confirmee.", error); }
+                    busy.set(false);
+                }
+            });
+        } catch (Exception error) {
+            busy.set(false);
+            call.reject(error.getMessage());
+        }
+    }
 
     private Bitmap render(JSObject job, boolean test) {
         // DK-22205 : largeur imprimable Brother 696 points a 300 dpi ; coupe a 50 mm.
@@ -187,15 +257,7 @@ public class SiriusHaccpPrinterPlugin extends Plugin {
         }
         if (!busy.compareAndSet(false, true)) { call.reject("Impression deja en cours, aucun nouvel envoi."); return; }
         try {
-            if (!prefs.getBoolean("enabled", false)) throw new IllegalStateException("Imprimante Android desactivee.");
-            if (!networkGranted()) throw new IllegalStateException("Permission reseau local Android refusee.");
-            ConnectivityManager network = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
-            NetworkCapabilities capabilities = network.getNetworkCapabilities(network.getActiveNetwork());
-            if (capabilities == null || !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                    || capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-                throw new IllegalStateException("Connectez ce telephone au Wi-Fi de l'imprimante (sans VPN).");
-            }
-            String ip = HaccpPrinterRules.privateIpv4(prefs.getString("ip", ""));
+            String ip = readyPrinterIp();
             JSObject job = test ? new JSObject() : call.getObject("job");
             if (job == null) throw new IllegalArgumentException("Demande serveur requise.");
             String id = test ? "test-" + UUID.randomUUID() : HaccpPrinterRules.jobId(job.getString("id"));
@@ -249,16 +311,7 @@ public class SiriusHaccpPrinterPlugin extends Plugin {
             driver = opened.getDriver();
             driverRef.set(driver);
             if (!foreground || finished.get()) throw new IllegalStateException("Connexion abandonnee, aucun nouvel envoi.");
-            GetStatusResult state = driver.getPrinterStatus();
-            if (state.getError().getCode() != GetStatusError.ErrorCode.NoError || state.getPrinterStatus() == null) {
-                throw new IllegalStateException("Etat Brother inaccessible : " + state.getError().getCode());
-            }
-            if (state.getPrinterStatus().getModel() != PrinterModel.QL_820NWB) {
-                throw new IllegalStateException("Modele physique non autorise : Brother QL-820NWBc / QL-820NWB requis.");
-            }
-            if (state.getPrinterStatus().getErrorCode() != PrinterStatus.ErrorCode.NoError) {
-                throw new IllegalStateException("Etat imprimante : " + state.getPrinterStatus().getErrorCode());
-            }
+            verifyPrinter(driver);
             if (!foreground || finished.get()) throw new IllegalStateException("Impression abandonnee avant transmission.");
             QLPrintSettings settings = new QLPrintSettings(PrinterModel.QL_820NWB);
             settings.setLabelSize(QLPrintSettings.LabelSize.RollW62);

@@ -129,7 +129,6 @@ def test_le_qr_cuisine_ne_donne_acces_a_rien_d_autre(kitchen):
     assert client.get("/api/haccp/registre/1/etiquette", headers=headers).status_code == 403
     assert client.post("/api/haccp/impression/poste", json={}, headers=headers).status_code == 403
     assert client.post("/api/haccp/impression/prochaine", json={}, headers=headers).status_code == 403
-    assert client.post("/api/haccp/impression/android/demandes", json={}, headers=headers).status_code == 403
     assert client.post("/api/haccp/impression/relais/associer", json={}, headers=headers).status_code == 403
     assert client.get("/api/haccp/impression/relais/config", headers=headers).status_code == 401
     assert client.get("/api/haccp/cuisine/lien", headers=headers).status_code == 403
@@ -218,6 +217,36 @@ def test_impression_mobile_qr_revue_anti_doublon_et_separation_du_relais(kitchen
     }).json()
     assert existing["transport"] == "mobile" and existing["status"] == "uncertain"
     assert client.post("/api/haccp/impression/prochaine", headers=CHEF, json={"relay_id": device}).json() == {"job": None}
+
+
+def test_impression_android_qr_est_limitee_au_dossier_et_au_telephone(kitchen):
+    client = kitchen.client
+    _, headers = create_link(client, "Cuisine A")
+    opened = kitchen_scan(client, headers, json.dumps({"type_operation": "ouverture"})).json()
+    device, other = str(uuid.uuid4()), str(uuid.uuid4())
+    path = "/api/haccp/impression/android/demandes"
+    body = {"label_id": opened["id"], "reviewed": True, "device_id": device}
+    assert client.post(path, headers=headers, json={**body, "reviewed": False}).status_code == 422
+    queued = client.post(path, headers=headers, json=body)
+    assert queued.status_code == 200, queued.text
+    job = queued.json()
+    assert job["transport"] == "android" and job["status"] == "pending"
+    claim = f"{path}/{job['id']}/prise"
+    confirm = f"{path}/{job['id']}/confirmation"
+    assert client.post(claim, headers=headers, json={"device_id": other}).status_code == 404
+
+    _, other_kitchen = create_link(client, "Cuisine B")
+    assert client.post(path, headers=other_kitchen, json=body).status_code == 404
+    assert client.post(claim, headers=other_kitchen, json={"device_id": device}).status_code == 404
+    assert client.post(confirm, headers=other_kitchen, json={"device_id": device, "status": "accepted"}).status_code == 404
+
+    _, headers = create_link(client, "Cuisine A")
+    claimed = client.post(claim, headers=headers, json={"device_id": device}).json()
+    assert claimed["job"]["labelId"] == opened["id"]
+    assert client.post(claim, headers=headers, json={"device_id": device}).json()["job"] is None
+    ack = client.post(confirm, headers=headers, json={"device_id": device, "status": "accepted"})
+    assert ack.status_code == 200 and ack.json()["status"] == "accepted"
+    assert client.post(path, headers=headers, json=body).json()["status"] == "accepted"
 
 
 def test_impression_mobile_limitee_au_qr_et_a_son_etablissement(kitchen):

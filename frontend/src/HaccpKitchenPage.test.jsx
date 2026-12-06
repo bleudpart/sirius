@@ -46,6 +46,20 @@ test("the token from the QR code is remembered and opens the simple kitchen scre
   expect(host.textContent).not.toContain("Mode complet");
 });
 
+test("Android browser offers an explicit app link for the same kitchen without exposing the token to another package", async () => {
+  const userAgent = Object.getOwnPropertyDescriptor(navigator, "userAgent");
+  Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Android Chrome" });
+  window.history.replaceState(null, "", `/cuisine#k=${TOKEN}`);
+  global.fetch = sessionReply("Le Papillon");
+  try {
+    await act(async () => root.render(<HaccpKitchenPage />));
+    const link = [...host.querySelectorAll("a")].find((item) => item.textContent.includes("Ouvrir dans l’application"));
+    expect(link.getAttribute("href")).toBe(`intent://cuisine?k=${TOKEN}#Intent;scheme=sirius-cuisine;package=fr.sirius_assistant.app;end`);
+  } finally {
+    if (userAgent) Object.defineProperty(navigator, "userAgent", userAgent);
+    else delete navigator.userAgent;
+  }
+});
 test("a saved token restores the link when the home-screen icon opens /cuisine", async () => {
   localStorage.setItem(KITCHEN_STORAGE_KEY, TOKEN);
   global.fetch = sessionReply("Le Papillon");

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, Camera, CheckCircle2, ClipboardList, CookingPot, FileText, ImageIcon, LoaderCircle, PackageCheck, RotateCcw, Scissors, Search, Settings, X } from "lucide-react";
 import HaccpLabelCapture from "./HaccpLabelCapture";
 import HaccpPreparation from "./HaccpPreparation";
-import { HaccpPrinterStatus } from "./HaccpPrinter";
+import { AndroidHaccpPrinter, HaccpPrinterStatus } from "./HaccpPrinter";
+import { hasAndroidHaccpPrinter } from "./nativeHaccpPrinter";
 import HaccpReleves from "./HaccpReleves";
 import HaccpEntries, { formatReceivedQuantity, validReceivedQuantity } from "./HaccpEntries";
 import { API_BASE_URL } from "./lib/api";
@@ -327,8 +328,9 @@ export default function HaccpKitchen({ establishmentName = "", onCaptureSaved, o
       <p className="haccp-establishment-name" translate="no">{establishmentName}</p>
     </header>}
     {kitchenToken && <section className="haccp-card haccp-kitchen-printer" aria-label="Imprimante de la cuisine">
+      {hasAndroidHaccpPrinter() && <AndroidHaccpPrinter kitchenMode />}
       <HaccpPrinterStatus kitchenToken={kitchenToken} />
-      <p>Le téléphone peut aussi imprimer sans ce relais.</p>
+      {!hasAndroidHaccpPrinter() && <p>Le téléphone peut aussi imprimer sans ce relais. Le navigateur ne vérifie pas la connexion de la Brother.</p>}
     </section>}
     {view === "camera" && !openingResult && <>
       <div className="haccp-simple-modes" role="group" aria-label="Type d’opération">

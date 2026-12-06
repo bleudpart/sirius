@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, PackageCheck, Scissors, Printer, RotateCcw, ScanLine, LoaderCircle } from "lucide-react";
 import { API_BASE_URL } from "./lib/api";
 import { printHaccpDocument } from "./haccpDocuments";
-import HaccpPrinter, { haccpPrintRequest, haccpPrintStatus, MobileHaccpLabelPrinter, printHaccpLabel } from "./HaccpPrinter";
+import HaccpPrinter, { haccpPrintRequest, haccpPrintStatus, MobileHaccpLabelPrinter, printHaccpLabel, printKitchenAndroidLabel } from "./HaccpPrinter";
+import { hasAndroidHaccpPrinter } from "./nativeHaccpPrinter";
 import { checkHaccpResponse, haccpFetch } from "./haccpRequest";
 import HaccpReceptionStatus from "./HaccpReceptionStatus";
 import "./HaccpWorkspace.css";
@@ -246,11 +247,12 @@ export default function HaccpLabelCapture({
       if (mounted.current) setBusy(false);
     }
   };
-  const queuePrint = async () => {
+  const queuePrint = async (transport = "relay") => {
     if (!result || pending.current) return;
     pending.current = true; setBusy(true); setError("");
     try {
-      const job = kitchenToken ? await printHaccpLabel(result.id, result.type_operation, kitchenToken)
+      const job = kitchenToken && transport === "android" ? await printKitchenAndroidLabel(result.id, result.type_operation, kitchenToken)
+        : kitchenToken ? await printHaccpLabel(result.id, result.type_operation, kitchenToken)
         : await printHaccpLabel(result.id, result.type_operation);
       setPrintQueued(true);
       setPrintState(`${haccpPrintStatus(job.status, job.transport)}. ${job.detail || ""} Aucun doublon ne sera envoyé automatiquement.`);
@@ -259,7 +261,8 @@ export default function HaccpLabelCapture({
       // Sans poste configuré, le serveur refuse avant de créer la demande : aucun doublon possible.
       if (/^Configurez d.abord un poste d.impression/.test(failure.message)) {
         setNoStation(true);
-      } else if (kitchenToken && failure.status === 409 && failure.message.startsWith("Le relais d'impression est hors ligne.")) {
+      } else if ((kitchenToken && failure.status === 409 && failure.message.startsWith("Le relais d'impression est hors ligne."))
+          || failure.noPrintStarted) {
         setError(failure.message);
       } else {
         setError(failure.message);
@@ -457,10 +460,10 @@ export default function HaccpLabelCapture({
               className={`haccp-primary${kitchenMode ? " haccp-kitchen-print" : ""}`}
               label="J’ai vérifié : imprimer cette étiquette" /> : <>
               {kitchenToken && <button type="button" className={`haccp-primary${kitchenMode ? " haccp-kitchen-print" : ""}`}
-                disabled={busy || !!printState} onClick={() => setPhonePrintRequested(true)}>
-                <Printer size={20} aria-hidden="true" />J’ai vérifié : imprimer cette étiquette
+                disabled={busy || !!printState} onClick={() => hasAndroidHaccpPrinter() ? queuePrint("android") : setPhonePrintRequested(true)}>
+                <Printer size={20} aria-hidden="true" />{hasAndroidHaccpPrinter() ? "J’ai vérifié : imprimer avec la Brother" : "J’ai vérifié : imprimer cette étiquette"}
               </button>}
-              <button className={`${kitchenToken ? "" : "haccp-primary"}${kitchenMode ? " haccp-kitchen-print" : ""}`} disabled={busy || !!printState} onClick={queuePrint}>
+              <button className={`${kitchenToken ? "" : "haccp-primary"}${kitchenMode ? " haccp-kitchen-print" : ""}`} disabled={busy || !!printState} onClick={() => queuePrint()}>
                 <Printer size={20} aria-hidden="true" />{kitchenMode
                   ? `J’ai vérifié le produit, le lot et la DLC — imprimer${kitchenToken ? " avec le relais" : ""}`
                   : kitchenToken ? "J’ai vérifié : imprimer avec le relais" : "J’ai vérifié : valider et imprimer"}
