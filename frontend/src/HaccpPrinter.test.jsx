@@ -12,7 +12,7 @@ const field = (text) => [...host.querySelectorAll("label")].find((item) => item.
 
 beforeEach(() => {
   oldFetch = global.fetch;
-  global.fetch = jest.fn(async () => reply({ configured: true }));
+  global.fetch = jest.fn(async () => reply({ station: null, jobs: [] }));
   window.siriusHaccpPrinter = {
     getConfig: jest.fn(async () => config),
     listPrinters: jest.fn(async () => [{ name: "USB labels", displayName: "USB labels" }]),
@@ -54,17 +54,37 @@ test("web exposes the Linux pairing form without touching the Windows bridge", a
   delete window.siriusHaccpPrinter;
   await act(async () => root.render(<HaccpPrinter />));
   expect(host.textContent).toContain("Relais Raspberry Pi (Linux)");
+  expect(host.textContent).toContain("Aucune imprimante n’est associée");
   expect(button("Détecter")).toBeUndefined();
-  expect(global.fetch).not.toHaveBeenCalled();
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  expect(global.fetch.mock.calls[0][0]).toMatch(/\/etat$/);
+  expect(global.fetch.mock.calls[0][1].method).toBeUndefined();
+});
+
+test("Linux status displays the associated printer and refreshes its online state without pairing", async () => {
+  delete window.siriusHaccpPrinter;
+  const station = { device_name: "Brother_QL_820NWBc", width_mm: 62, height_mm: 50, online: true };
+  global.fetch.mockResolvedValue(reply({ station, jobs: [] }));
+  await act(async () => root.render(<HaccpPrinter />));
+  expect(host.textContent).toContain("Brother_QL_820NWBc");
+  expect(host.textContent).toContain("relais en ligne");
+  expect(host.textContent).toContain("62 × 50 mm");
+  global.fetch.mockResolvedValueOnce(reply({ station: { ...station, online: false }, jobs: [] }));
+  await act(async () => button("Valider l’imprimante").click());
+  expect(host.textContent).toContain("relais hors ligne");
+  expect(host.textContent).toContain("Imprimante trouvée, mais le relais Raspberry est hors ligne.");
+  expect(global.fetch).toHaveBeenCalledTimes(2);
+  expect(global.fetch.mock.calls[1][1].method).toBeUndefined();
 });
 
 test("Linux pairing registers the station and shows its one-time scoped token", async () => {
   delete window.siriusHaccpPrinter;
   const token = "A".repeat(43);
-  global.fetch.mockResolvedValue(reply({ configured: true, relay_id: "ed10a199-a945-4dd5-9851-e90ad5436d51", token }));
+  global.fetch.mockResolvedValueOnce(reply({ station: null, jobs: [] }))
+    .mockResolvedValueOnce(reply({ configured: true, relay_id: "ed10a199-a945-4dd5-9851-e90ad5436d51", token }));
   await act(async () => root.render(<HaccpPrinter />));
   await act(async () => host.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-  expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({
+  expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toEqual({
     relay_id: "ed10a199-a945-4dd5-9851-e90ad5436d51",
     device_name: "Brother_QL_820NWBc", width_mm: 62, height_mm: 50, replace_existing: false,
   });

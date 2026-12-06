@@ -323,10 +323,43 @@ function LinuxHaccpPrinter() {
   const [config, setConfig] = useState({
     deviceName: "Brother_QL_820NWBc", widthMm: 62, heightMm: 50, replaceExisting: false,
   });
+  const [station, setStation] = useState(undefined);
+  const [statusError, setStatusError] = useState("");
+  const [statusMessage, setStatusMessage] = useState("");
+  const [statusBusy, setStatusBusy] = useState(false);
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const refreshStatus = useCallback(async (validate = false) => {
+    setStatusBusy(true);
+    setStatusError("");
+    setStatusMessage("");
+    try {
+      const state = await haccpPrintRequest("/etat");
+      if (!state || !(state.station === null || (
+        typeof state.station?.device_name === "string"
+        && Number.isFinite(state.station.width_mm)
+        && Number.isFinite(state.station.height_mm)
+        && typeof state.station.online === "boolean"
+      ))) {
+        throw new Error("Réponse d’état de l’imprimante invalide.");
+      }
+      setStation(state.station);
+      if (validate) {
+        setStatusMessage(state.station?.online
+          ? "Imprimante validée : le Raspberry a récemment contacté ΣIRIUS. Vérifiez la sortie papier."
+          : state.station
+            ? "Imprimante trouvée, mais le relais Raspberry est hors ligne."
+            : "Aucune imprimante associée à valider.");
+      }
+    } catch (failure) {
+      setStatusError(failure.message);
+    } finally {
+      setStatusBusy(false);
+    }
+  }, []);
+  useEffect(() => { void refreshStatus(); }, [refreshStatus]);
   const pair = async (event) => {
     event.preventDefault();
     setBusy(true); setError(""); setMessage(""); setToken("");
@@ -353,6 +386,20 @@ function LinuxHaccpPrinter() {
   return <section aria-label="Relais d’impression Linux">
     <h4>Relais Raspberry Pi (Linux)</h4>
     <p>Associez le Raspberry au compte chef. Le jeton dédié ne permet que l’accès à cette file d’impression ; il ne remplace pas votre mot de passe.</p>
+    <section aria-label="État de l’imprimante associée">
+      <h5>Imprimante associée</h5>
+      <button type="button" disabled={statusBusy} onClick={() => void refreshStatus(true)}>
+        {statusBusy ? "Vérification…" : "Valider l’imprimante"}
+      </button>
+      {station === null && <p role="status">Aucune imprimante n’est associée à ce compte.</p>}
+      {station && <p role="status">
+        {station.device_name} · {station.width_mm} × {station.height_mm} mm ·
+        {" "}{station.online ? "relais en ligne" : "relais hors ligne"}
+      </p>}
+      {station && <p>« En ligne » signifie que le Raspberry a récemment contacté ΣIRIUS. Vérifiez aussi la sortie papier sur la Brother.</p>}
+      {statusMessage && <p role="status">{statusMessage}</p>}
+      {statusError && <p role="alert">État de l’imprimante non vérifié : {statusError}</p>}
+    </section>
     <form onSubmit={pair}><fieldset disabled={busy} style={{ display: "grid", gap: 8 }}>
       <legend>Configuration de la Brother sur le Raspberry Pi</legend>
       <label>Nom de la file CUPS sur le Raspberry

@@ -364,6 +364,11 @@ appairage le revoque ; le remplacement d'un autre poste exige une confirmation
 explicite. Les demandes en attente de l'ancien poste sont annulees et celles
 deja prises en charge deviennent incertaines.
 
+Le panneau affiche le nom et le format de l'imprimante associee ainsi que l'etat
+recent du relais. « Valider l'imprimante » actualise cet etat sans imprimer ni
+creer de nouvelle association. « En ligne » confirme seulement un contact
+recent avec ΣIRIUS ; verifier la sortie papier sur la Brother.
+
 Sur Raspberry Pi OS, executer `backend/install_haccp_linux_relay.sh`, ajouter
 la Brother dans CUPS avec le pilote disponible pour le modele, puis saisir le
 jeton avec le programme `haccp_linux_relay.py --configure` (la saisie est
