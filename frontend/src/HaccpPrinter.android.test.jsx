@@ -9,7 +9,7 @@ jest.mock("@capacitor/core", () => ({
 }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const plugin = registerPlugin.mock.results[0].value;
-const config = { deviceId: "phone", ip: "192.168.1.50", enabled: true, model: "QL-820NWB", roll: "DK-22205", widthMm: 62, heightMm: 50 };
+const config = { deviceId: "phone", ip: "192.168.1.50", enabled: true, model: "QL-820NWB", roll: "DK-22205", widthMm: 62, heightMm: 50, statusCheck: true };
 let host, root, oldFetch;
 beforeEach(() => {
   jest.clearAllMocks();
@@ -19,6 +19,7 @@ beforeEach(() => {
   plugin.configure.mockImplementation(async (value) => value);
   plugin.requestNetworkAccess.mockResolvedValue({ granted: true });
   plugin.printTest.mockResolvedValue({ accepted: true });
+  plugin.checkStatus.mockResolvedValue({ connected: true });
   oldFetch = global.fetch; global.fetch = jest.fn();
   host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
 });
@@ -27,14 +28,20 @@ afterEach(async () => {
   host.remove(); global.fetch = oldFetch;
 });
 
-test("Android configuration is saved natively and never assigns a Windows station", async () => {
+test("one connection action activates, saves and checks the Brother without printing or assigning a Windows station", async () => {
+  plugin.getConfig.mockResolvedValue({ ...config, enabled: false });
   await act(async () => root.render(<HaccpPrinter />));
   expect(host.textContent).toContain("DK-22205");
   expect(host.querySelector('input[inputmode="decimal"]').value).toBe(config.ip);
   await act(async () => host.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   expect(plugin.configure).toHaveBeenCalledWith(config);
   expect(global.fetch).not.toHaveBeenCalled();
-  expect(host.textContent).toContain("Aucun poste Windows modifié");
+  expect(plugin.requestNetworkAccess).toHaveBeenCalledTimes(1);
+  expect(plugin.checkStatus).toHaveBeenCalledTimes(1);
+  expect(plugin.configure.mock.invocationCallOrder[0]).toBeLessThan(plugin.checkStatus.mock.invocationCallOrder[0]);
+  expect(plugin.printTest).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("Brother connectée. Vous pouvez imprimer.");
+  expect(host.textContent).not.toContain("Vérifier la connexion");
 });
 
 test("TEST is explicit, out of registry and does not create any server label or job", async () => {
@@ -92,18 +99,37 @@ test("enabled native printing does not fall back to Windows after a server error
   expect(global.fetch.mock.calls[0][0]).toMatch(/\/android\/demandes$/);
 });
 
-test("kitchen verifies the saved Brother without printing and reports failure instead of stale success", async () => {
+test("kitchen connects in one action and reports failure instead of stale success", async () => {
   plugin.getConfig.mockResolvedValue({ ...config, statusCheck: true });
   plugin.checkStatus.mockResolvedValueOnce({ connected: true }).mockRejectedValueOnce(new Error("Hors ligne"));
   await act(async () => root.render(<AndroidHaccpPrinter kitchenMode />));
-  const check = () => [...host.querySelectorAll("button")].find((item) => item.textContent.includes("Vérifier la connexion"));
+  const check = () => [...host.querySelectorAll("button")].find((item) => item.textContent.includes("Connecter la Brother"));
   await act(async () => check().click());
-  expect(host.textContent).toContain("Brother connectée lors de la vérification");
+  expect(host.textContent).toContain("Brother connectée.");
   expect(plugin.printTest).not.toHaveBeenCalled();
   expect(global.fetch).not.toHaveBeenCalled();
   await act(async () => check().click());
-  expect(host.textContent).not.toContain("Brother connectée lors");
+  expect(host.textContent).not.toContain("Brother connectée.");
   expect(host.querySelector('[role="alert"]').textContent).toContain("Hors ligne");
+});
+
+test("older Android cannot report connected when the native status check is unavailable", async () => {
+  plugin.getConfig.mockResolvedValue({ ...config, statusCheck: false });
+  await act(async () => root.render(<AndroidHaccpPrinter kitchenMode />));
+  await act(async () => host.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(host.querySelector('[role="alert"]').textContent).toContain("nouvelle version Android");
+  expect(plugin.checkStatus).not.toHaveBeenCalled();
+  expect(plugin.printTest).not.toHaveBeenCalled();
+});
+
+test("switching back to the relay explicitly disables native printing without printing", async () => {
+  await act(async () => root.render(<AndroidHaccpPrinter />));
+  await act(async () => [...host.querySelectorAll("button")].find((item) => item.textContent.includes("Utiliser le relais")).click());
+  expect(plugin.configure).toHaveBeenCalledWith({ ...config, enabled: false });
+  expect(plugin.checkStatus).not.toHaveBeenCalled();
+  expect(plugin.printTest).not.toHaveBeenCalled();
+  expect(global.fetch).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("Impression directe désactivée");
 });
 
 test("QR Android printing sends the token at every step and never retries natively", async () => {

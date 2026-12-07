@@ -464,27 +464,29 @@ export function AndroidHaccpPrinter({ kitchenMode = false }) {
     document.addEventListener("visibilitychange", invalidate);
     return () => document.removeEventListener("visibilitychange", invalidate);
   }, []);
-  const save = async (event) => {
+  const connect = async (event) => {
     event.preventDefault(); setBusy(true); setError(""); setMessage(""); setConnection("");
     try {
-      const settings = validateAndroidPrinter(kitchenMode ? { ...config, enabled: true } : config);
-      if (settings.enabled && (await androidHaccpPrinter.requestNetworkAccess())?.granted !== true) {
+      const settings = validateAndroidPrinter({ ...config, enabled: true });
+      if ((await androidHaccpPrinter.requestNetworkAccess())?.granted !== true) {
         throw new Error("Permission réseau local refusée. Autorisez-la dans les paramètres Android.");
       }
       const saved = await androidHaccpPrinter.configure(settings);
       setConfig(saved); setSavedIp(saved.ip);
-      setMessage(kitchenMode ? "Brother enregistrée sur ce téléphone." : "Configuration Android sauvegardée sur ce téléphone. Aucun poste Windows modifié.");
-    } catch (failure) { setError(failure.message); }
-    finally { setBusy(false); }
-  };
-  const check = async () => {
-    setBusy(true); setError(""); setMessage(""); setConnection("");
-    try {
-      if (!config.statusCheck) throw new Error("Installez la nouvelle version Android pour vérifier la Brother.");
+      if (!saved.statusCheck) throw new Error("Installez la nouvelle version Android pour connecter la Brother.");
       const result = await androidHaccpPrinter.checkStatus();
       if (result?.connected !== true) throw new Error("État Brother non confirmé.");
-      setConnection("Brother connectée lors de la vérification. Vérifiez aussi la sortie papier.");
-    } catch (failure) { setError(`Brother inaccessible ou état non vérifié : ${failure.message}`); }
+      setConnection("Brother connectée. Vous pouvez imprimer.");
+    } catch (failure) { setError(`Connexion impossible : ${failure.message}`); }
+    finally { setBusy(false); }
+  };
+  const useRelay = async () => {
+    setBusy(true); setError(""); setMessage(""); setConnection("");
+    try {
+      const saved = await androidHaccpPrinter.configure({ ...config, enabled: false });
+      setConfig(saved); setSavedIp(saved.ip);
+      setMessage("Impression directe désactivée sur ce téléphone. Le relais sera utilisé.");
+    } catch (failure) { setError(failure.message); }
     finally { setBusy(false); }
   };
   const test = async () => {
@@ -499,29 +501,28 @@ export function AndroidHaccpPrinter({ kitchenMode = false }) {
   return <section aria-label="Imprimante ΣIRIUS">
     <h4>Imprimante Android Wi-Fi · Brother QL-820NWBc</h4>
     {!available ? <p role="alert">Pont Brother absent de cette application. Une nouvelle compilation Android est nécessaire ; le site web ne peut pas imprimer directement.</p> : <>
-      <form onSubmit={save}><fieldset disabled={busy} style={{ display: "grid", gap: 8 }}>
+      <form onSubmit={connect}><fieldset disabled={busy} style={{ display: "grid", gap: 8 }}>
         <legend>Impression directe depuis ce téléphone, sans PC</legend>
-        <label>Adresse IPv4 LAN de l’imprimante<input required inputMode="decimal" placeholder="192.168.1.50" value={config.ip}
+        <label>Adresse IP de la Brother<input required inputMode="decimal" placeholder="192.168.1.50" value={config.ip}
           onChange={(e) => { setConfig({ ...config, ip: e.target.value }); setConnection(""); setError(""); }} /></label>
-        <p>{kitchenMode ? "Rouleau DK-22205 · étiquette 62 × 50 mm."
-          : "Modèle : QL-820NWBc (ou QL-820NWB) uniquement · rouleau continu DK-22205 · largeur 62 mm · coupe 50 mm (zone imprimable 58,9 mm)."}</p>
-        {!kitchenMode && <label><input type="checkbox" checked={config.enabled} onChange={(e) => { setConfig({ ...config, enabled: e.target.checked }); setConnection(""); }} /> Utiliser l’impression Android directe après validation d’une ouverture ou préparation</label>}
-        <button type="submit">{kitchenMode ? "Enregistrer la Brother" : "Enregistrer l’imprimante Android"}</button>
+        <button type="submit">{busy ? "Connexion en cours…" : "Connecter la Brother"}</button>
       </fieldset></form>
-      <button type="button" disabled={busy || !config.enabled || config.ip !== savedIp} onClick={check}>Vérifier la connexion Brother</button>
       {connection && <p role="status">{connection}</p>}
-      {!connection && !error && <p>Connexion Brother non vérifiée.</p>}
-      {!kitchenMode && <button type="button" disabled={busy || !config.enabled} onClick={test}>Imprimer une étiquette TEST — hors registre</button>}
-      {kitchenMode ? <p>Même Wi-Fi que la Brother, sans VPN. Vérifiez le papier avant de coller l’étiquette.</p> : <p>
-        Enregistrez avant la vérification. Autorisez l’accès au réseau local si Android le demande.
-        Même réseau Wi-Fi privé, sans VPN ni isolation des clients ; réservez l’IP dans le routeur.
-        Gardez ΣIRIUS au premier plan. Pas d’impression garantie en arrière-plan.
-        Un retour SDK sans erreur ne garantit pas la sortie papier. Après toute incertitude, vérifiez l’imprimante ; aucune réimpression automatique.</p>}
-      {!kitchenMode && <p>Tant que l’impression Android directe n’est pas activée et enregistrée, les demandes utilisent le relais Windows existant.
-        Une erreur d’impression Android ne déclenche jamais un deuxième envoi vers Windows.</p>
-      }
-      <p>Impression via le SDK officiel Brother, sous sa <a href="https://support.brother.com/g/s/agreement/English/es_mobilesdk.html"
-        target="_blank" rel="noopener noreferrer">licence d’utilisation</a>. Le SDK inclus ne doit pas être extrait ni redistribué séparément.</p>
+      <p>Même Wi-Fi que la Brother, sans VPN. Vérifiez la sortie papier avant de coller l’étiquette.</p>
+      <details><summary>Test et options</summary>
+        <p>Rouleau DK-22205 · étiquette 62 × 50 mm · Brother QL-820NWBc ou QL-820NWB.</p>
+        <button type="button" disabled={busy || !config.enabled || config.ip !== savedIp} onClick={test}>Imprimer une étiquette TEST — hors registre</button>
+        {!kitchenMode && <button type="button" disabled={busy || !config.enabled} onClick={useRelay}>Utiliser le relais à la place</button>}
+        <p>
+          Autorisez l’accès au réseau local si Android le demande.
+          Même réseau Wi-Fi privé, sans VPN ni isolation des clients ; réservez l’IP dans le routeur.
+          Gardez ΣIRIUS au premier plan. Pas d’impression garantie en arrière-plan.
+          Un retour SDK sans erreur ne garantit pas la sortie papier. Après toute incertitude, vérifiez l’imprimante ; aucune réimpression automatique.</p>
+        {!kitchenMode && <p>Tant que l’impression Android directe n’est pas activée et enregistrée, les demandes utilisent le relais Windows existant.
+          Une erreur d’impression Android ne déclenche jamais un deuxième envoi vers Windows.</p>}
+        <p>Impression via le SDK officiel Brother, sous sa <a href="https://support.brother.com/g/s/agreement/English/es_mobilesdk.html"
+          target="_blank" rel="noopener noreferrer">licence d’utilisation</a>. Le SDK inclus ne doit pas être extrait ni redistribué séparément.</p>
+      </details>
     </>}
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}

@@ -323,6 +323,12 @@ export default function HaccpLabelCapture({
     ? "Photo traitée : vérifiez le résultat ci-dessous."
     : captureBlocker || (!cameraReady ? "Démarrage de la caméra…" : ""));
   const isPreparation = result?.type_operation === "preparation";
+  const nativeKitchenPrinter = !!kitchenToken && hasAndroidHaccpPrinter();
+  const relayPrintButton = <button className={`${kitchenToken ? "" : "haccp-primary"}${kitchenMode ? " haccp-kitchen-print" : ""}`} disabled={busy || !!printState} onClick={() => queuePrint()}>
+    <Printer size={20} aria-hidden="true" />{kitchenMode
+      ? `J’ai vérifié le produit, le lot et la DLC — imprimer${kitchenToken ? " avec le relais" : ""}`
+      : kitchenToken ? "J’ai vérifié : imprimer avec le relais" : "J’ai vérifié : valider et imprimer"}
+  </button>;
 
   return (
     <section aria-label={isPreparation ? "Préparation enregistrée" : kitchenMode ? "Cuisine simplifiée — capture HACCP" : "Capture des étiquettes ΣIRIUS"}
@@ -445,7 +451,7 @@ export default function HaccpLabelCapture({
           <p>{!isPreparation && (kitchenMode || kitchenToken) ? "Consigne fabricant lue" : "Durée déclarée"} : {result.duree_conservation_heures ?? "Non renseignée"} h · Référence : {result.justification_duree || "Aucune"}</p>
           {!isPreparation && (kitchenMode || kitchenToken) && result.temperature_stockage && <p>Après ouverture : {result.temperature_stockage} · Conditions à respecter, température réelle non mesurée.</p>}
           {result.dlc_secondaire && result.conforme_reception && <>
-            {noStation && !phonePrintRequested ? <>
+            {noStation && !phonePrintRequested && !nativeKitchenPrinter ? <>
               <p role="status">{kitchenToken
                 ? "Aucun relais d’impression n’est associé. L’étiquette est enregistrée : choisissez une imprimante sur ce téléphone."
                 : "Aucune imprimante reliée à ΣIRIUS pour l’instant. L’étiquette est enregistrée : imprimez-la avec le navigateur, ou reliez la Brother dans « Configurer l’imprimante »."}</p>
@@ -461,13 +467,9 @@ export default function HaccpLabelCapture({
               label="J’ai vérifié : imprimer cette étiquette" /> : <>
               {kitchenToken && <button type="button" className={`haccp-primary${kitchenMode ? " haccp-kitchen-print" : ""}`}
                 disabled={busy || !!printState} onClick={() => hasAndroidHaccpPrinter() ? queuePrint("android") : setPhonePrintRequested(true)}>
-                <Printer size={20} aria-hidden="true" />{hasAndroidHaccpPrinter() ? "J’ai vérifié : imprimer avec la Brother" : "J’ai vérifié : imprimer cette étiquette"}
+                <Printer size={20} aria-hidden="true" />{nativeKitchenPrinter ? "Imprimer" : "J’ai vérifié : imprimer cette étiquette"}
               </button>}
-              <button className={`${kitchenToken ? "" : "haccp-primary"}${kitchenMode ? " haccp-kitchen-print" : ""}`} disabled={busy || !!printState} onClick={() => queuePrint()}>
-                <Printer size={20} aria-hidden="true" />{kitchenMode
-                  ? `J’ai vérifié le produit, le lot et la DLC — imprimer${kitchenToken ? " avec le relais" : ""}`
-                  : kitchenToken ? "J’ai vérifié : imprimer avec le relais" : "J’ai vérifié : valider et imprimer"}
-              </button>
+              {nativeKitchenPrinter ? <details><summary>Autre mode d’impression</summary>{relayPrintButton}</details> : relayPrintButton}
               {printState && <button disabled={busy} onClick={checkPrintState}>Voir l’état d’impression</button>}
             </>}
             {!kitchenMode && !kitchenToken && <details><summary>Secours manuel (risque de doublon)</summary><p>Uniquement si aucune demande n’a été envoyée au relais. Vérifiez le registre et le papier avant toute impression manuelle.</p><button disabled={busy || (autoPrint ? printQueued : !!printState)} onClick={print}>Imprimer l’étiquette {isPreparation ? "de préparation" : "d’ouverture"} manuellement</button></details>}

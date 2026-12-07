@@ -317,7 +317,9 @@ test("QR native Android prints only after explicit choice and does not send the 
   const relay = jest.spyOn(haccpPrinter, "printHaccpLabel");
   await act(async () => root.render(<HaccpLabelCapture savedRecord={record} kitchenMode kitchenToken="qr-token" />));
   expect(direct).not.toHaveBeenCalled();
-  await click("imprimer avec la Brother");
+  expect(button("Imprimer").closest("details")).toBeNull();
+  expect(button("imprimer avec le relais").closest("details").open).toBe(false);
+  await click("Imprimer");
   expect(direct).toHaveBeenCalledWith(8, "ouverture", "qr-token");
   expect(relay).not.toHaveBeenCalled();
 });
@@ -328,9 +330,9 @@ test("QR native preflight error leaves the choice available because no job was s
   const failure = Object.assign(new Error("Configurez la Brother"), { noPrintStarted: true });
   jest.spyOn(haccpPrinter, "printKitchenAndroidLabel").mockRejectedValue(failure);
   await act(async () => root.render(<HaccpLabelCapture savedRecord={record} kitchenMode kitchenToken="qr-token" />));
-  await click("imprimer avec la Brother");
+  await click("Imprimer");
   expect(host.textContent).toContain("Configurez la Brother");
-  expect(button("imprimer avec la Brother").disabled).toBe(false);
+  expect(button("Imprimer").disabled).toBe(false);
 });
 test.each([409, 500])("an offline relay response (HTTP %s) only permits phone printing when refusal is confirmed", async (status) => {
   const detail = "Le relais d'impression est hors ligne. Vérifiez qu'il est allumé et connecté.";
