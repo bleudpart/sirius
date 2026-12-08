@@ -435,21 +435,22 @@ def test_reflection_options_use_short_medium_reasoning():
     assert groq["extra_body"] == {"reasoning_effort": "medium"}
 
 
-def test_reflection_routes_groq_before_owner_cerebras(monkeypatch):
+def test_chat_routes_use_groq_instead_of_cerebras(monkeypatch):
     monkeypatch.setattr(brain, "ENV_CEREBRAS_KEY", "owner-cerebras")
     monkeypatch.setattr(brain, "ENV_GROQ_LLM_KEY", "owner-groq")
-    assert [route[0] for route in brain.fast_routes({})] == ["cerebras"]
+    assert brain.fast_routes({}) == [
+        ("groq", "owner-groq", model) for model in brain.GROQ_FALLBACK_MODELS
+    ]
     assert brain.fast_routes({}, reflect=True) == [
         ("groq", "owner-groq", brain.GROQ_LLM_FALLBACK),
         ("groq", "owner-groq", brain.GROQ_LLM_PRIMARY),
-        ("cerebras", "owner-cerebras", brain.CEREBRAS_MODEL),
     ]
 
 
 def test_reflection_never_spends_owner_groq_for_a_personal_cerebras_key(monkeypatch):
     monkeypatch.setattr(brain, "ENV_GROQ_LLM_KEY", "owner-groq")
-    routes = brain.fast_routes({"cerebras": "perso-cerebras"}, reflect=True)
-    assert routes == [("cerebras", "perso-cerebras", brain.CEREBRAS_MODEL)]
+    routes = brain.fast_routes({"cerebras": "perso-cerebras"})
+    assert routes == []
 
 
 @pytest.mark.parametrize("stream", [False, True])

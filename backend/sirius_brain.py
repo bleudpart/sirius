@@ -129,18 +129,17 @@ def fast_options(service, output_tokens, effort="low"):
 
 def fast_routes(keys, *, turbo=False, reflect=False):
     """Liste ordonnée (service, clé, modèle) à essayer pour une réponse rapide."""
-    service, key, _, models = fast_provider(keys)
-    default = [(service, key, name) for name in (models[:1] if turbo else models)] if key else []
-    if not reflect:
-        return default
     # Une clé Cerebras personnelle seule n'autorise pas à consommer la clé Groq du propriétaire.
     if personal_key("cerebras", keys) and not personal_key("groq", keys):
-        return default
-    groq_key = key if service == "groq" else provider_key("groq", ENV_GROQ_LLM_KEY, keys)
+        return []
+    groq_key = provider_key("groq", ENV_GROQ_LLM_KEY, keys)
     if not groq_key:
-        return default
+        return []
+    if not reflect:
+        models = GROQ_FALLBACK_MODELS[:1] if turbo else GROQ_FALLBACK_MODELS
+        return [("groq", groq_key, name) for name in models]
     routes = [("groq", groq_key, GROQ_LLM_FALLBACK), ("groq", groq_key, GROQ_LLM_PRIMARY)]
-    return routes + [route for route in default if route[0] != "groq"]
+    return routes
 
 
 _REFLECTION_EXPLICIT = re.compile(
