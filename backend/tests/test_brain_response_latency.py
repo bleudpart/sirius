@@ -425,35 +425,54 @@ def test_reflection_is_skipped_in_turbo_and_left_to_kimi_in_deep_mode():
     assert not brain.reflection_required(prompt, "profond")
 
 
-def test_reflection_options_raise_reasoning_effort_and_budget():
-    assert brain.fast_options("cerebras", 1800, "high") == {
-        "max_completion_tokens": 1800 + brain.REFLECTION_THINKING_TOKENS,
-        "extra_body": {"reasoning_effort": "high", "reasoning_format": "hidden"},
+def test_reflection_options_use_short_medium_reasoning():
+    assert brain.fast_options("cerebras", 1200, "medium") == {
+        "max_completion_tokens": 1200 + brain.REFLECTION_THINKING_TOKENS,
+        "extra_body": {"reasoning_effort": "medium", "reasoning_format": "hidden"},
     }
-    groq = brain.fast_options("groq", 1800, "high")
-    assert groq["max_tokens"] == 1800 + brain.REFLECTION_THINKING_TOKENS
-    assert groq["extra_body"] == {"reasoning_effort": "high"}
+    groq = brain.fast_options("groq", 1200, "medium")
+    assert groq["max_tokens"] == 1200 + brain.REFLECTION_THINKING_TOKENS
+    assert groq["extra_body"] == {"reasoning_effort": "medium"}
+
+
+def test_reflection_routes_groq_before_owner_cerebras(monkeypatch):
+    monkeypatch.setattr(brain, "ENV_CEREBRAS_KEY", "owner-cerebras")
+    monkeypatch.setattr(brain, "ENV_GROQ_LLM_KEY", "owner-groq")
+    assert [route[0] for route in brain.fast_routes({})] == ["cerebras"]
+    assert brain.fast_routes({}, reflect=True) == [
+        ("groq", "owner-groq", brain.GROQ_LLM_FALLBACK),
+        ("groq", "owner-groq", brain.GROQ_LLM_PRIMARY),
+        ("cerebras", "owner-cerebras", brain.CEREBRAS_MODEL),
+    ]
+
+
+def test_reflection_never_spends_owner_groq_for_a_personal_cerebras_key(monkeypatch):
+    monkeypatch.setattr(brain, "ENV_GROQ_LLM_KEY", "owner-groq")
+    routes = brain.fast_routes({"cerebras": "perso-cerebras"}, reflect=True)
+    assert routes == [("cerebras", "perso-cerebras", brain.CEREBRAS_MODEL)]
 
 
 @pytest.mark.parametrize("stream", [False, True])
-def test_demanding_question_uses_largest_model_with_high_reasoning(monkeypatch, stream):
+def test_demanding_question_uses_groq_120b_with_short_context(monkeypatch, stream):
     provider, create = fake_provider(stream=stream)
     monkeypatch.setattr(brain, "AsyncOpenAI", lambda **kwargs: provider)
     prompt = "Vaut-il mieux embaucher un commis ou acheter un four mixte ?"
+    history = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"message {i}"} for i in range(12)]
 
     async def run():
-        kwargs = dict(keys={"groq_key": "fake-groq"})
+        kwargs = dict(history=history, keys={"groq_key": "fake-groq"})
         if stream:
             return [part async for part in brain.ask_sirius_stream(prompt, **kwargs)]
         return await brain.ask_sirius(prompt, **kwargs)
 
     asyncio.run(run())
     payload = create.call_args_list[0].kwargs
-    assert "120b" in payload["model"]
-    assert payload["extra_body"] == {"reasoning_effort": "high"}
-    assert payload["max_tokens"] == 1800 + brain.REFLECTION_THINKING_TOKENS
-    assert payload["timeout"] == 45.0
+    assert payload["model"] == brain.GROQ_LLM_FALLBACK
+    assert payload["extra_body"] == {"reasoning_effort": "medium"}
+    assert payload["max_tokens"] == 1200 + brain.REFLECTION_THINKING_TOKENS
+    assert payload["timeout"] == 15.0
     assert "MODE RÉFLEXION" in payload["messages"][0]["content"]
+    assert [m["content"] for m in payload["messages"][1:-1]] == [f"message {i}" for i in range(6, 12)]
 
 
 def test_partial_stream_failure_never_appends_another_model_answer(monkeypatch):

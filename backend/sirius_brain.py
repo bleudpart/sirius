@@ -106,27 +106,41 @@ def fast_client(service, key):
     return _cerebras_clients[cache_key]
 
 
-# Budget de réflexion cachée : gpt-oss compte son raisonnement dans la limite de génération.
-REFLECTION_THINKING_TOKENS = 12000
+# Réflexion télégraphique : un effort « medium » sur Groq donne le premier mot en moins d'une
+# seconde (mesuré) ; le budget caché reste court pour ne pas retarder la réponse.
+REFLECTION_EFFORT = "medium"
+REFLECTION_THINKING_TOKENS = 1024
+REFLECTION_HISTORY_MESSAGES = 6
 
 
 def fast_options(service, output_tokens, effort="low"):
-    thinking = REFLECTION_THINKING_TOKENS if effort == "high" else 2048
+    thinking = REFLECTION_THINKING_TOKENS if effort != "low" else 2048
     if service == "cerebras":
         return {
             "max_completion_tokens": output_tokens + thinking,
             "extra_body": {"reasoning_effort": effort, "reasoning_format": "hidden"},
         }
     return {
-        "max_tokens": output_tokens + (REFLECTION_THINKING_TOKENS if effort == "high" else 0),
+        "max_tokens": output_tokens + (REFLECTION_THINKING_TOKENS if effort != "low" else 0),
         "top_p": 0.95, "presence_penalty": 0.9, "frequency_penalty": 0.4,
         "extra_body": GROQ_JSON_OPTIONS if effort == "low" else {"reasoning_effort": effort},
     }
 
 
-def reflection_models(models):
-    """Le plus grand modèle d'abord pour une réflexion poussée."""
-    return sorted(models, key=lambda name: "120b" not in name)
+def fast_routes(keys, *, turbo=False, reflect=False):
+    """Liste ordonnée (service, clé, modèle) à essayer pour une réponse rapide."""
+    service, key, _, models = fast_provider(keys)
+    default = [(service, key, name) for name in (models[:1] if turbo else models)] if key else []
+    if not reflect:
+        return default
+    # Une clé Cerebras personnelle seule n'autorise pas à consommer la clé Groq du propriétaire.
+    if personal_key("cerebras", keys) and not personal_key("groq", keys):
+        return default
+    groq_key = key if service == "groq" else provider_key("groq", ENV_GROQ_LLM_KEY, keys)
+    if not groq_key:
+        return default
+    routes = [("groq", groq_key, GROQ_LLM_FALLBACK), ("groq", groq_key, GROQ_LLM_PRIMARY)]
+    return routes + [route for route in default if route[0] != "groq"]
 
 
 _REFLECTION_EXPLICIT = re.compile(
@@ -164,12 +178,10 @@ def reflection_required(prompt: str, mode: str = "normal") -> bool:
 
 
 _REFLECTION_GUIDANCE = (
-    "\n\nMODE RÉFLEXION : cette demande exige un raisonnement rigoureux. Avant de répondre, en silence : "
-    "décompose le problème, identifie toutes les contraintes et données, envisage plusieurs pistes, "
-    "refais chaque calcul une seconde fois par une autre méthode, cherche les failles et les oublis de "
-    "ta solution, puis corrige-la. Ta réponse finale donne d'abord la conclusion ou la décision, puis "
-    "les éléments clés du raisonnement et les chiffres vérifiés. Si une donnée manque, dis laquelle et "
-    "indique l'hypothèse retenue au lieu d'inventer. Indique ton niveau de certitude si elle n'est pas totale."
+    "\n\nMODE RÉFLEXION : réfléchis d'abord en style télégraphique très bref (mots-clés, calculs, "
+    "aucune phrase rédigée), puis vérifie une fois chaque chiffre clé. Réponse finale : la conclusion "
+    "ou la décision d'abord, puis les éléments clés et les chiffres vérifiés. Si une donnée manque, "
+    "dis laquelle et l'hypothèse retenue au lieu d'inventer."
 )
 
 
@@ -1238,9 +1250,7 @@ def _response_token_budget(prompt: str, mode: str) -> int:
         return 512
     if normalized_mode == "profond":
         return 2600
-    if _is_news_request(prompt):
-        return 2200
-    return 1800 if needs_reflection(prompt) else 1200
+    return 2200 if _is_news_request(prompt) else 1200
 
 
 async def _kimi_answer(prompt, history, profile, memory, mode, mood, key, environment, research, targeted_research,
@@ -1385,9 +1395,9 @@ def _extract_per_kilo_prices_from_text(text: str):
     return _extract_per_kilo_prices(f"- Réponse | source\n  {text}")
 
 
-def _conversation_history(history):
+def _conversation_history(history, limit=10):
     messages = []
-    for turn in (history or [])[-10:]:
+    for turn in (history or [])[-limit:]:
         role = turn.get("role") if isinstance(turn, dict) else None
         content = (turn.get("content") or "").strip() if isinstance(turn, dict) else ""
         if role in ("user", "assistant") and content:
@@ -1757,7 +1767,6 @@ async def ask_sirius(prompt, history=None, profile=None, memory=None, mode="norm
     """
     keys = keys or {}
     k3_key = provider_key("k3", ENV_K3_KEY, keys)
-    service, groq_key, _, fast_models = fast_provider(keys)
     serp_key = provider_key("serp", ENV_SERP_KEY, keys)
     is_turbo = (mode or "normal").lower() == "turbo"
 
@@ -1786,6 +1795,7 @@ async def ask_sirius(prompt, history=None, profile=None, memory=None, mode="norm
     research, targeted_research = await _answer_context(research_prompt, mode, serp_key)
     deep_kimi = (mode or "normal").lower() == "profond" and bool(k3_key)
     reflect = reflection_required(prompt, mode)
+    routes = fast_routes(keys, turbo=is_turbo, reflect=reflect)
 
     if deep_kimi:
         try:
@@ -1796,7 +1806,7 @@ async def ask_sirius(prompt, history=None, profile=None, memory=None, mode="norm
         except Exception as error:
             logger.warning("[ΣIRIUS:PROFOND] Kimi indisponible, repli vers le fournisseur rapide : %r", error)
 
-    if not file_snippets and not web_snippets and groq_key:
+    if not file_snippets and not web_snippets and routes:
         sys_prompt = build_system_prompt(profile=profile, memory=memory, mode=mode, mood=mood, environment=environment,
                                          prompt=prompt, history=history)
         if research:
@@ -1808,24 +1818,17 @@ async def ask_sirius(prompt, history=None, profile=None, memory=None, mode="norm
             sys_prompt += _DEEP_ANSWER_GUIDANCE
         if reflect:
             sys_prompt += _REFLECTION_GUIDANCE
-        # En mode turbo : un seul modèle rapide et un timeout court. En mode normal : tous les modèles
-        # de repli disponibles et un délai plus généreux, pour privilégier la qualité de réponse.
-        models_to_try = fast_models[:1] if is_turbo else (reflection_models(fast_models) if reflect else fast_models)
         # 15 s suffisent largement pour 1200 tokens sur Groq : au-delà, le modèle est bloqué et
         # attendre 30 s par modèle ne fait qu'empiler la latence avant le repli.
-        timeout = 10.0 if is_turbo else (45.0 if reflect else 15.0)
+        timeout = 10.0 if is_turbo else 15.0
         # Réponse conversationnelle : 4096 tokens (~3000 mots) n'a jamais de sens à l'oral et ne
         # fait qu'allonger le pire cas de génération pour rien. Ce chemin classique (voie de
         # secours HTTP simple, sans flux) reste couvert par un plafond bien plus réaliste.
         max_tokens = _response_token_budget(prompt, mode)
-        # Réutilise le client HTTP partagé (pool de connexions conservé entre requêtes) plutôt
-        # que d'en recréer un neuf à chaque appel — évite le handshake TLS répété et réduit la
-        # latence perçue. Le timeout reste ajustable par appel (turbo vs normal).
-        client_groq = fast_client(service, groq_key)
 
         # Historique resserré : 10 tours à 800 caractères (au lieu de 20 tours à 2000) — la
         # mémoire épisodique condensée prend déjà le relais pour le contexte plus ancien.
-        history_messages = _conversation_history(history)
+        history_messages = _conversation_history(history, REFLECTION_HISTORY_MESSAGES if reflect else 10)
 
         json_instruction = (
             '\n\nRéponds UNIQUEMENT avec un objet JSON valide, sans markdown, au format exact : '
@@ -1838,9 +1841,10 @@ async def ask_sirius(prompt, history=None, profile=None, memory=None, mode="norm
         )
 
         last_error = None
-        for model_name in models_to_try:
+        for route_service, route_key, model_name in routes:
             try:
-                resp = await client_groq.chat.completions.create(
+                # Client partagé (pool de connexions conservé) : pas de handshake TLS répété.
+                resp = await fast_client(route_service, route_key).chat.completions.create(
                     model=model_name,
                     messages=[
                         {"role": "system", "content": sys_prompt + json_instruction},
@@ -1849,7 +1853,7 @@ async def ask_sirius(prompt, history=None, profile=None, memory=None, mode="norm
                     ],
                     temperature=0.8,
                     response_format={"type": "json_object"},
-                    **fast_options(service, max_tokens, "high" if reflect else "low"),
+                    **fast_options(route_service, max_tokens, REFLECTION_EFFORT if reflect else "low"),
                     timeout=timeout,
                 )
                 _require_complete_choice(resp.choices[0])
@@ -1867,7 +1871,7 @@ async def ask_sirius(prompt, history=None, profile=None, memory=None, mode="norm
                 logger.warning(f"{tag} {model_name} refusé : {repr(e)}")
         if last_error:
             logger.warning(f"{tag} Repli suite à : {repr(last_error)}")
-    elif not groq_key:
+    elif not routes:
         logger.warning(f"{tag} Aucune clé de fournisseur rapide disponible, repli.")
 
     if k3_key and not deep_kimi:
@@ -1905,7 +1909,6 @@ async def ask_sirius_stream(prompt, history=None, profile=None, memory=None, mod
     """
     is_turbo = (mode or "normal").lower() == "turbo"
     k3_key = provider_key("k3", ENV_K3_KEY, keys)
-    service, groq_key, _, fast_models = fast_provider(keys)
     serp_key = provider_key("serp", ENV_SERP_KEY, keys)
 
     # ⚡ APPRENTISSAGE INSTANTANÉ : mémorisation/correction sans aller-retour LLM.
@@ -1930,17 +1933,15 @@ async def ask_sirius_stream(prompt, history=None, profile=None, memory=None, mod
         yield await _general_news_bulletin(news_scope)
         return
     research, targeted_research = await _answer_context(research_prompt, mode, serp_key)
-    if not groq_key and not k3_key:
+    reflect = reflection_required(prompt, mode)
+    routes = fast_routes(keys, turbo=is_turbo, reflect=reflect)
+    if not routes and not k3_key:
         logger.warning("[ΣIRIUS:STREAM] Aucune clé LLM disponible, retour local.")
         if targeted_research:
             yield _answer_from_research(research_prompt, targeted_research)
         else:
             yield "Je n'ai pas pu générer de réponse pour le moment. Réessaie dans un instant."
         return
-    models_to_try = fast_models[:1] if is_turbo else fast_models
-    reflect = reflection_required(prompt, mode)
-    if reflect:
-        models_to_try = reflection_models(models_to_try)
     if research:
         sys_prompt += "\n\nSOURCES WEB COLLECTÉES :\n" + research
     if needs_targeted_guidance(research_prompt):
@@ -1950,21 +1951,20 @@ async def ask_sirius_stream(prompt, history=None, profile=None, memory=None, mod
         sys_prompt += _DEEP_ANSWER_GUIDANCE
     if reflect:
         sys_prompt += _REFLECTION_GUIDANCE
-    timeout = 10.0 if is_turbo else (35.0 if (mode or "normal").lower() == "profond" else (45.0 if reflect else 15.0))
-    # La réflexion cachée retarde le premier mot : on attend plus longtemps avant de changer de modèle.
-    first_text_timeout = 30.0 if reflect else min(12.0, timeout)
+    timeout = 10.0 if is_turbo else (35.0 if (mode or "normal").lower() == "profond" else 15.0)
+    # Réflexion courte : sans premier mot après 6 s, le modèle est bloqué et le suivant prend le relais.
+    first_text_timeout = 6.0 if reflect else min(12.0, timeout)
     max_tokens = _response_token_budget(prompt, mode)
-    client_groq = (
-        fast_client(service, groq_key)
-        if groq_key else None
-    )
+    effort = REFLECTION_EFFORT if reflect else "low"
 
-    # Historique resserré : 10 tours (au lieu de 20) à 800 caractères (au lieu de 2000) — la
-    # mémoire épisodique condensée prend déjà le relais pour le contexte plus ancien, inutile
-    # de renvoyer un historique brut aussi volumineux à chaque message.
-    history_messages = _conversation_history(history)
-    fast_providers = [(client_groq, name, 0.8) for name in models_to_try] if client_groq else []
-    kimi_provider = [(None, K3_MODEL, 0.6)] if k3_key else []
+    # Historique resserré : 10 messages à 800 caractères, 6 en réflexion pour un premier mot plus
+    # rapide — la mémoire épisodique condensée prend déjà le relais pour le contexte plus ancien.
+    history_messages = _conversation_history(history, REFLECTION_HISTORY_MESSAGES if reflect else 10)
+    fast_providers = [
+        (fast_client(route_service, route_key), name, 0.8, fast_options(route_service, max_tokens, effort))
+        for route_service, route_key, name in routes
+    ]
+    kimi_provider = [(None, K3_MODEL, 0.6, kimi_answer_options(max_tokens))] if k3_key else []
     providers = (
         kimi_provider + fast_providers
         if kimi_provider and (mode or "normal").lower() == "profond"
@@ -1972,7 +1972,7 @@ async def ask_sirius_stream(prompt, history=None, profile=None, memory=None, mod
     )
 
     last_error = None
-    for provider, model_name, temperature in providers:
+    for provider, model_name, temperature, options in providers:
         buffered_targeted_answer = []
         output_started = False
         try:
@@ -1988,8 +1988,7 @@ async def ask_sirius_stream(prompt, history=None, profile=None, memory=None, mod
                 "temperature": temperature,
                 "timeout": timeout,
                 "stream": True,
-                **(fast_options(service, max_tokens, "high" if reflect else "low") if model_name != K3_MODEL
-                   else kimi_answer_options(max_tokens)),
+                **options,
             }
             async for delta in _stream_visible_text(provider, request, first_text_timeout=first_text_timeout):
                 if targeted_research and is_targeted_factual_question(prompt):

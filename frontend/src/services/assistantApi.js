@@ -2,8 +2,8 @@ import { withBackendResponse } from "../lib/backendRequest";
 import { loadApiKeys } from "../apiKeyStorage";
 import { validateVoiceVocabulary } from "../voiceVocabulary";
 
-// La réflexion approfondie du serveur peut tenir 45 s par modèle avant son repli : ces délais
-// couvrent ce cas pour ne pas couper une réponse encore en préparation.
+// Marge pour les réseaux mobiles lents et les replis successifs du serveur (15 s par modèle) :
+// ces délais ne coupent pas une réponse encore en préparation.
 export const ASSISTANT_TIMEOUTS = Object.freeze({
   stream: 90000,
   conversation: 60000,
