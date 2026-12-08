@@ -413,6 +413,22 @@ La file CUPS, le pilote Brother, la taille 62 × 50 mm, la coupe et la reprise
 apres coupure de courant doivent etre verifies avec l'imprimante reelle avant
 utilisation. Un retour positif de CUPS ne prouve pas la sortie papier.
 
+### Mercuriale fournisseurs
+
+La lecture d'une facture ou d'un bon peut extraire, ligne par ligne, la
+reference fournisseur, le prix unitaire, l'unite de prix, le montant de ligne
+et la base HT/TTC lorsqu'elle est explicite. Une valeur illisible reste vide ;
+elle ne doit pas etre deduite du total ou de la quantite. Cette lecture ne
+modifie ni la reception HACCP ni le stock.
+
+Dans l'espace chef, « Prix fournisseurs » permet de verifier et corriger les
+lignes avant de les confirmer dans l'historique prive de l'etablissement.
+Une meme ligne du document ne peut pas etre confirmee une seconde fois avec
+d'autres valeurs. Une variation n'est calculee que pour le meme fournisseur,
+produit ou reference, unite de prix et base HT/TTC. Une base inconnue n'est
+jamais comparee a une base connue. Les prix d'achat ne sont pas transmis
+automatiquement au portail du commercial et aucune commande n'est envoyee.
+
 ### Liste partagee des preparations
 
 La page Cuisine affiche le **Dossier actif**, y compris dans Preparation.

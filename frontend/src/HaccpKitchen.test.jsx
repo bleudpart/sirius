@@ -118,6 +118,15 @@ test("STOCK entries opens the same establishment register without leaving the QR
   expect(host.querySelector(".haccp-simple-shoot")).not.toBeNull();
 });
 
+test("supplier purchase prices are available in chef mode but hidden from the public QR", async () => {
+  await act(async () => root.render(
+    <HaccpKitchen establishmentName="Le Papillon" kitchenToken="qr-test" />,
+  ));
+  expect(button("PRIX FOURNISSEURS")).toBeUndefined();
+  await act(async () => root.render(<HaccpKitchen establishmentName="Le Papillon" />));
+  expect(button("PRIX FOURNISSEURS")).toBeDefined();
+});
+
 test("an anomaly is saved and shown in orange with a single clear instruction", async () => {
   global.fetch = jest.fn(async () => reply({ id: 5, nom_produit: "Crème", conforme_reception: false }));
   await act(async () => root.render(<HaccpKitchen establishmentName="Le Papillon" />));

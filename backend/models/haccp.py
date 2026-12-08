@@ -70,6 +70,30 @@ class HaccpDeliveryDocument(Base):
     document: Mapped[dict] = mapped_column(JSON)
 
 
+class HaccpSupplierPrice(Base):
+    __tablename__ = "haccp_supplier_price_history"
+    __table_args__ = (
+        Index("uq_haccp_supplier_price_source_line", "scope_key", "source_document_id", "source_line_index", unique=True),
+        Index("ix_haccp_supplier_price_lookup", "scope_key", "restaurant_name", "supplier_name", "product_reference"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    scope_key: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    restaurant_name: Mapped[str] = mapped_column(String(160), index=True, nullable=False)
+    source_document_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    source_line_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    supplier_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    product_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    product_reference: Mapped[str | None] = mapped_column(String(255))
+    quantity: Mapped[str | None] = mapped_column(String(64))
+    quantity_unit: Mapped[str | None] = mapped_column(String(30))
+    unit_price: Mapped[str] = mapped_column(String(64), nullable=False)
+    price_unit: Mapped[str] = mapped_column(String(30), nullable=False)
+    price_basis: Mapped[str] = mapped_column(String(12), nullable=False)
+    document_date: Mapped[date | None] = mapped_column(Date)
+    confirmed_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
 class HaccpPreparationList(Base):
     __tablename__ = "haccp_preparation_lists"
 

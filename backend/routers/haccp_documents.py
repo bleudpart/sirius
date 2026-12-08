@@ -1,9 +1,11 @@
 """Archivage prive des photos de factures et bons de livraison par etablissement."""
 import hashlib
 import logging
+import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
@@ -16,10 +18,13 @@ from starlette.concurrency import run_in_threadpool
 
 import cloud_link
 from haccp_database import get_db, get_engine
-from models.haccp import HaccpDeliveryDocument
+from models.haccp import HaccpDeliveryDocument, HaccpSupplierPrice
 from routers.haccp import _ensure_reception_directory, _restaurant_slug, _write_image, validate_image
 from runtime_paths import data_dir
-from schemas.haccp_documents import DeliveryDocument, DeliveryDocumentResponse
+from schemas.haccp_documents import (
+    DeliveryDocument, DeliveryDocumentResponse, SupplierPriceConfirmation,
+    SupplierPriceHistoryEntry,
+)
 from services.haccp_images import IMAGE_FORMATS, MAX_IMAGE_BYTES
 from services.haccp_vision import (
     VisionAnalysisError, VisionConfigurationError, VisionKeyRejected, VisionServiceError, demander_document_vision,
@@ -37,6 +42,13 @@ Ne confonds pas quantite, conditionnement, poids unitaire, prix unitaire et mont
 Ne multiplie pas un nombre de cartons par un poids d'emballage et ne convertis
 pas les unites. Unite absente ou ambigue : unite=null. Quantite absente, ambigue,
 negative ou retour : quantite=null, explique l'incertitude.
+Pour chaque produit, recopie aussi sa reference fournisseur, son prix unitaire,
+l'unite de prix explicitement imprimee (par exemple kg, piece ou carton),
+le montant de ligne et la base HT/TTC seulement si elle est clairement indiquee.
+Les prix sont des chaines decimales exactes avec point, jamais des flottants.
+Ne deduis pas un prix unitaire du montant total ou de la quantite. Ne confonds
+pas total de ligne, prix au kg et prix du conditionnement. Valeur absente ou
+illisible : null ; base non indiquee ou ambigue : "inconnue".
 Les avoirs, frais de livraison, prestations et totaux ne sont pas des entrees
 de marchandises. Pour un avoir, type_document=inconnu, lignes=[].
 Classe CHAQUE ligne separement dans categorie selon le produit principal :
@@ -66,19 +78,20 @@ async def read_delivery_document(content: bytes, mime_type: str) -> DeliveryDocu
         invalid = [item["loc"] for item in error.errors()]
         if not isinstance(parsed, dict) or not invalid or not all(
             len(path) == 3 and path[0] == "lignes" and isinstance(path[1], int)
-            and path[2] in {"quantite", "unite"} for path in invalid
+            and path[2] in {"quantite", "unite", "prix_unitaire", "montant_ligne", "unite_prix", "base_prix"}
+            for path in invalid
         ):
             raise VisionAnalysisError("Lecture du document invalide. Reprenez une photo lisible.") from error
         corrected = {**parsed, "lignes": [dict(line) for line in parsed["lignes"]]}
         for _, index, field in invalid:
-            corrected["lignes"][index][field] = None
+            corrected["lignes"][index][field] = "inconnue" if field == "base_prix" else None
         try:
             document = DeliveryDocument.model_validate(corrected)
         except ValidationError as nested:
             raise VisionAnalysisError("Lecture du document invalide. Reprenez une photo lisible.") from nested
-        logger.warning("[HACCP-DOCUMENT] Quantites ou unites invalides conservees comme non lues")
+        logger.warning("[HACCP-DOCUMENT] Quantites, unites ou prix invalides conserves comme non lus")
         if len(document.incertitudes) < 30:
-            document.incertitudes.append("Quantite ou unite illisible/invalide : valeur non enregistree.")
+            document.incertitudes.append("Quantite, unite ou prix illisible/invalide : valeur non enregistree.")
     if document.type_document == "inconnu":
         if len(document.incertitudes) < 30:
             document.incertitudes.append("Type de document non reconnu.")
@@ -88,6 +101,8 @@ async def read_delivery_document(content: bytes, mime_type: str) -> DeliveryDocu
         document.incertitudes.append("Un ou plusieurs produits restent non classes.")
     if any(line.quantite is None or line.unite is None for line in document.lignes) and len(document.incertitudes) < 30:
         document.incertitudes.append("Une ou plusieurs quantites ou unites restent non lues.")
+    if any(line.prix_unitaire is None for line in document.lignes) and len(document.incertitudes) < 30:
+        document.incertitudes.append("Un ou plusieurs prix unitaires sont absents ou illisibles.")
     return document
 
 
@@ -131,6 +146,149 @@ def cleanup(path, scope: str) -> None:
         path.unlink(missing_ok=True)
     except (OSError, SQLAlchemyError):
         logger.exception("[HACCP-DOCUMENT] Commit incertain ou nettoyage impossible : photo conservee")
+
+
+def normalized_price_key(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value.casefold())
+    return " ".join("".join(char for char in decomposed if not unicodedata.combining(char)).split())
+
+
+def price_match_key(row: HaccpSupplierPrice) -> tuple[str, ...] | None:
+    if row.price_basis == "inconnue":
+        return None
+    identity = (
+        ("reference", normalized_price_key(row.product_reference))
+        if row.product_reference else ("name", normalized_price_key(row.product_name))
+    )
+    return (
+        normalized_price_key(row.supplier_name),
+        *identity,
+        normalized_price_key(row.price_unit),
+        row.price_basis,
+    )
+
+
+def serialize_price_history(rows: list[HaccpSupplierPrice]) -> list[dict]:
+    chronological = sorted(rows, key=lambda row: (
+        row.document_date.isoformat() if row.document_date else row.confirmed_at.date().isoformat(),
+        row.confirmed_at,
+        row.id,
+    ))
+    latest: dict[tuple[str, ...], HaccpSupplierPrice] = {}
+    result = []
+    for row in chronological:
+        key = price_match_key(row)
+        previous = latest.get(key) if key else None
+        previous_price = Decimal(previous.unit_price) if previous else None
+        current_price = Decimal(row.unit_price)
+        change = None
+        if previous_price is not None and previous_price != 0:
+            change = format(
+                ((current_price - previous_price) * Decimal(100) / previous_price).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP,
+                ),
+                "f",
+            )
+        result.append(SupplierPriceHistoryEntry(
+            id=row.id, source_document_id=row.source_document_id,
+            source_line_index=row.source_line_index, restaurant_name=row.restaurant_name,
+            supplier_name=row.supplier_name, product_name=row.product_name,
+            product_reference=row.product_reference,
+            quantity=row.quantity, quantity_unit=row.quantity_unit, unit_price=row.unit_price,
+            price_unit=row.price_unit, price_basis=row.price_basis,
+            document_date=row.document_date, confirmed_at=row.confirmed_at.replace(tzinfo=timezone.utc),
+            previous_unit_price=format(previous_price, "f") if previous_price is not None else None,
+            change_percent=change,
+        ).model_dump(mode="json"))
+        if key:
+            latest[key] = row
+    return list(reversed(result))
+
+
+def save_price_confirmations(
+    db: Session, scope: str, confirmation: SupplierPriceConfirmation,
+) -> list[dict]:
+    document = db.scalar(select(HaccpDeliveryDocument).where(
+        HaccpDeliveryDocument.scope_key == scope,
+        HaccpDeliveryDocument.id == str(confirmation.document_id),
+        HaccpDeliveryDocument.restaurant_name == confirmation.restaurant_name,
+    ))
+    if document is None:
+        raise HTTPException(404, "Document de réception introuvable dans cet établissement.")
+    if document.document.get("type_document") == "inconnu":
+        raise HTTPException(422, "Le document doit être reconnu avant de confirmer ses prix.")
+    source_lines = document.document.get("lignes")
+    if not isinstance(source_lines, list) or any(
+        line.source_line_index >= len(source_lines) for line in confirmation.lines
+    ):
+        raise HTTPException(422, "Une ligne confirmée ne correspond pas au document.")
+    document_date = document.document.get("date_document")
+    added = False
+    try:
+        for line in confirmation.lines:
+            previous = db.scalar(select(HaccpSupplierPrice).where(
+                HaccpSupplierPrice.scope_key == scope,
+                HaccpSupplierPrice.source_document_id == str(confirmation.document_id),
+                HaccpSupplierPrice.source_line_index == line.source_line_index,
+            ))
+            quantity = format(line.quantity, "f") if line.quantity is not None else None
+            same_quantity = (
+                previous is not None and (
+                    (previous.quantity is None and line.quantity is None)
+                    or (
+                        previous.quantity is not None and line.quantity is not None
+                        and Decimal(previous.quantity) == line.quantity
+                    )
+                )
+            )
+            same_confirmation = previous is not None and (
+                previous.supplier_name == line.supplier_name
+                and previous.product_name == line.product_name
+                and previous.product_reference == line.product_reference
+                and same_quantity
+                and previous.quantity_unit == line.quantity_unit
+                and Decimal(previous.unit_price) == line.unit_price
+                and previous.price_unit == line.price_unit
+                and previous.price_basis == line.price_basis
+            )
+            if previous is not None:
+                if same_confirmation:
+                    continue
+                raise HTTPException(409, "Un prix de cette ligne a déjà été confirmé différemment.")
+            row = HaccpSupplierPrice(
+                id=str(uuid.uuid4()), scope_key=scope, restaurant_name=confirmation.restaurant_name,
+                source_document_id=str(confirmation.document_id), source_line_index=line.source_line_index,
+                supplier_name=line.supplier_name, product_name=line.product_name,
+                product_reference=line.product_reference,
+                quantity=quantity,
+                quantity_unit=line.quantity_unit, unit_price=format(line.unit_price, "f"),
+                price_unit=line.price_unit, price_basis=line.price_basis,
+                document_date=datetime.fromisoformat(document_date).date() if document_date else None,
+                confirmed_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            )
+            db.add(row)
+            added = True
+        if not added:
+            return list_supplier_prices(db, scope, confirmation.restaurant_name)
+        db.commit()
+        return list_supplier_prices(db, scope, confirmation.restaurant_name)
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(409, "Un prix de ce document a déjà été confirmé. Consultez l’historique.") from error
+    except HTTPException:
+        db.rollback()
+        raise
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+
+
+def list_supplier_prices(db: Session, scope: str, restaurant_name: str) -> list[dict]:
+    rows = list(db.scalars(select(HaccpSupplierPrice).where(
+        HaccpSupplierPrice.scope_key == scope,
+        HaccpSupplierPrice.restaurant_name == restaurant_name,
+    ).order_by(HaccpSupplierPrice.confirmed_at.desc()).limit(5000)))
+    return serialize_price_history(rows)
 
 
 def make_haccp_documents_router(resolve_scope: Callable[[Request], Awaitable[str]]) -> APIRouter:
@@ -222,6 +380,45 @@ def make_haccp_documents_router(resolve_scope: Callable[[Request], Awaitable[str
         except SQLAlchemyError as error:
             logger.exception("[HACCP-DOCUMENT] Lecture impossible")
             raise HTTPException(500, "Documents de reception indisponibles.") from error
+
+    @router.get("/prices", response_model=list[SupplierPriceHistoryEntry])
+    async def supplier_price_history(
+        request: Request, response: Response,
+        restaurant_name: Annotated[str, Query(min_length=1, max_length=160)],
+        scope: str = Depends(resolve_scope), db: Session = Depends(get_db),
+    ):
+        if getattr(request.state, "haccp_kitchen", None):
+            raise HTTPException(403, "L’historique des prix est réservé à l’espace chef.")
+        response.headers["Cache-Control"] = "private, no-store"
+        if cloud_link.relay_allowed():
+            return (await cloud_link.relay_haccp_registry(
+                "GET", "/receptions/documents/prices", params={"restaurant_name": restaurant_name},
+            )).json()
+        try:
+            return await run_in_threadpool(list_supplier_prices, db, scope, restaurant_name)
+        except SQLAlchemyError as error:
+            logger.exception("[HACCP-PRIX] Historique indisponible")
+            raise HTTPException(500, "Historique des prix indisponible.") from error
+
+    @router.post("/prices", response_model=list[SupplierPriceHistoryEntry], status_code=201)
+    async def confirm_supplier_prices(
+        confirmation: SupplierPriceConfirmation, request: Request,
+        scope: str = Depends(resolve_scope), db: Session = Depends(get_db),
+    ):
+        if getattr(request.state, "haccp_kitchen", None):
+            raise HTTPException(403, "La confirmation des prix est réservée à l’espace chef.")
+        if cloud_link.relay_allowed():
+            forwarded = await cloud_link.relay_haccp_registry(
+                "POST", "/receptions/documents/prices", json=confirmation.model_dump(mode="json"),
+            )
+            return forwarded.json()
+        try:
+            return await run_in_threadpool(save_price_confirmations, db, scope, confirmation)
+        except HTTPException:
+            raise
+        except SQLAlchemyError as error:
+            logger.exception("[HACCP-PRIX] Confirmation impossible")
+            raise HTTPException(500, "Confirmation des prix non enregistrée.") from error
 
     @router.get("/{identity}/photo")
     async def photo(

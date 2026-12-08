@@ -6,6 +6,7 @@ import { AndroidHaccpPrinter, HaccpPrinterStatus } from "./HaccpPrinter";
 import { hasAndroidHaccpPrinter } from "./nativeHaccpPrinter";
 import HaccpReleves from "./HaccpReleves";
 import HaccpEntries, { formatReceivedQuantity, validReceivedQuantity } from "./HaccpEntries";
+import HaccpSupplierPrices from "./HaccpSupplierPrices";
 import { API_BASE_URL } from "./lib/api";
 import { checkHaccpResponse, haccpFetch } from "./haccpRequest";
 import { HACCP_CATEGORIES, HACCP_CATEGORY_LABELS } from "./haccpCategories";
@@ -390,6 +391,9 @@ export default function HaccpKitchen({ establishmentName = "", onCaptureSaved, o
       <button type="button" className="haccp-simple-find" disabled={busy} onClick={() => { clearPhoto(); setView("documents"); }}>
         <FileText size={40} aria-hidden="true" /><span>DOCUMENTS REÇUS</span>
       </button>
+      {!kitchenToken && <button type="button" className="haccp-simple-find" disabled={busy} onClick={() => setView("prices")}>
+        <FileText size={40} aria-hidden="true" /><span>PRIX FOURNISSEURS</span>
+      </button>}
       <button type="button" className="haccp-simple-find" disabled={busy} onClick={() => setView("entrees")}>
         <ClipboardList size={40} aria-hidden="true" /><span>STOCK · ENTRÉES</span>
       </button>
@@ -411,6 +415,11 @@ export default function HaccpKitchen({ establishmentName = "", onCaptureSaved, o
       onBack={() => setView("camera")} onDirtyChange={reportRelevesDirty} onSavingChange={setRelevesSaving} />}
     {view === "entrees" && <HaccpEntries key={`${kitchenToken}:${establishmentName}`}
       establishmentName={establishmentName} kitchenToken={kitchenToken} onBack={() => setView("camera")} />}
+    {view === "prices" && <HaccpSupplierPrices
+      establishmentName={establishmentName}
+      onBack={() => setView("camera")}
+      onPhoto={() => { setSource("document"); setResult(null); setView("camera"); }}
+    />}
     {view === "documents" && <>
       <button type="button" className="haccp-simple-back" onClick={() => { clearPhoto(); setView("camera"); }}>
         <ArrowLeft size={36} aria-hidden="true" />PHOTO

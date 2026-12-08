@@ -13,7 +13,7 @@ import access_gate
 import haccp_database
 import haccp_kitchen
 import routers.haccp as routes
-from models.haccp import EtiquetteHaccp, HaccpPreparationList
+from models.haccp import EtiquetteHaccp, HaccpDeliveryDocument, HaccpPreparationList
 from routers.haccp_printing import make_haccp_print_router
 from tests.test_haccp_labels import extracted, picture
 from schemas.haccp_documents import DeliveryDocument
@@ -678,6 +678,97 @@ def test_facture_et_bl_archives_par_etablissement_sans_lot_invente(kitchen, monk
     assert client.get(f"/api/haccp/receptions/documents/{record['id']}/photo").status_code == 401
     path.write_bytes(b"corrupted")
     assert client.get(f"/api/haccp/receptions/documents/{record['id']}/photo", headers=CHEF).status_code == 503
+
+
+def test_lecture_document_extrait_prix_et_garde_les_valeurs_illisibles_nulles(monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(document_routes, "demander_document_vision", AsyncMock(return_value={
+        "type_document": "facture", "fournisseur": "Fournisseur TEST",
+        "lignes": [{
+            "produit": "Crème", "lot": None, "reference_fournisseur": "CR-12",
+            "quantite": "2", "unite": "carton", "prix_unitaire": "4.25",
+            "unite_prix": "carton", "montant_ligne": "8.50", "base_prix": "HT",
+        }, {
+            "produit": "Beurre", "lot": None, "prix_unitaire": "illisible",
+            "unite_prix": None, "montant_ligne": None,
+        }],
+    }))
+    result = asyncio.run(document_routes.read_delivery_document(picture(), "image/png"))
+    assert result.lignes[0].reference_fournisseur == "CR-12"
+    assert result.lignes[0].prix_unitaire == 4.25
+    assert result.lignes[0].montant_ligne == 8.5
+    assert result.lignes[0].base_prix == "HT"
+    assert result.lignes[1].prix_unitaire is None
+    assert any("prix unitaires" in message for message in result.incertitudes)
+
+
+def test_historique_prix_requiert_validation_est_isole_et_compare_les_memes_unites(kitchen):
+    client = kitchen.client
+    first_id = str(uuid.uuid4())
+    second_id = str(uuid.uuid4())
+    third_id = str(uuid.uuid4())
+    with Session(haccp_database.get_engine()) as db:
+        for identity, date_document in (
+            (first_id, "2026-11-01"), (second_id, "2026-11-15"), (third_id, "2026-11-20"),
+        ):
+            db.add(HaccpDeliveryDocument(
+                id=identity, scope_key="user:chef", restaurant_name="Chez Daniel",
+                created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                capture_id=str(uuid.uuid4()), capture_hash=identity,
+                image_path="uploads/test.png", image_sha256="a" * 64,
+                document={
+                    "type_document": "facture", "fournisseur": "Ferme TEST",
+                    "date_document": date_document,
+                    "lignes": [{"produit": "Crème", "reference_fournisseur": "CR-12"}],
+                    "incertitudes": [],
+                },
+            ))
+        db.commit()
+
+    def confirmation(document_id, unit_price, price_basis="HT"):
+        return {
+            "document_id": document_id,
+            "restaurant_name": "Chez Daniel",
+            "lines": [{
+                "source_line_index": 0, "supplier_name": "Ferme TEST",
+                "product_name": "Crème",
+                "product_reference": "CR-12", "quantity": "2",
+                "quantity_unit": "carton", "unit_price": unit_price,
+                "price_unit": "carton", "price_basis": price_basis,
+            }],
+        }
+
+    first = client.post("/api/haccp/receptions/documents/prices",
+                        headers=CHEF, json=confirmation(first_id, "10.00"))
+    assert first.status_code == 201, first.text
+    second = client.post("/api/haccp/receptions/documents/prices",
+                         headers=CHEF, json=confirmation(second_id, "11.00"))
+    assert second.status_code == 201, second.text
+    entry = next(row for row in second.json() if row["source_document_id"] == second_id)
+    assert entry["previous_unit_price"] == "10.00"
+    assert entry["change_percent"] == "10.00"
+    replay = client.post("/api/haccp/receptions/documents/prices",
+                         headers=CHEF, json=confirmation(second_id, "11.00"))
+    assert replay.status_code == 201
+    assert replay.json() == second.json()
+    assert client.post("/api/haccp/receptions/documents/prices",
+                       headers=CHEF, json=confirmation(second_id, "12.00")).status_code == 409
+    unknown_basis = client.post(
+        "/api/haccp/receptions/documents/prices",
+        headers=CHEF, json=confirmation(third_id, "12.00", "inconnue"),
+    )
+    assert unknown_basis.status_code == 201
+    third_entry = next(row for row in unknown_basis.json() if row["source_document_id"] == third_id)
+    assert third_entry["previous_unit_price"] is None
+    assert third_entry["change_percent"] is None
+    assert client.get("/api/haccp/receptions/documents/prices?restaurant_name=Chez%20Daniel",
+                      headers={"x-test-user": "autre"}).json() == []
+    _, kitchen_headers = create_link(client)
+    assert client.get("/api/haccp/receptions/documents/prices?restaurant_name=Chez%20Daniel",
+                      headers=kitchen_headers).status_code == 403
+    assert client.post("/api/haccp/receptions/documents/prices", headers=kitchen_headers,
+                       json=confirmation(first_id, "10.00")).status_code == 403
 
 
 def test_document_invalide_et_erreur_vision_explicitement_refuses(kitchen, monkeypatch):
