@@ -350,9 +350,18 @@ connexion en une seule action, sans produire d'etiquette. Le telephone
 doit etre sur le meme Wi-Fi, sans VPN ni isolation des appareils.
 « Connectee » indique uniquement que le modele et son etat ont repondu lors
 de cette verification ; ce n'est pas une garantie de sortie papier.
-« Test et options » permet d'imprimer une etiquette TEST hors registre et,
-hors QR Cuisine, de revenir explicitement au relais. Aucune erreur Brother
+La case « Rester connecte a la Brother », enregistree avec « Connecter la
+Brother », memorise le choix sur ce telephone et verifie automatiquement
+l'imprimante a la reouverture de l'ecran ou au retour dans l'application.
+Elle ne lance aucune impression et ne maintient pas une connexion garantie
+en veille. Un echec de verification est affiche, sans ancien message de succes.
+« Test et options » permet d'imprimer une etiquette TEST de preparation hors
+registre, sans creer de fiche HACCP. Ses champs sont factices : ne pas la coller
+sur une denree. Hors QR Cuisine, le relais reste une option explicite. Aucune erreur Brother
 ne declenche automatiquement une seconde impression sur le relais.
+Pour les etiquettes longues, la taille des caracteres peut etre reduite jusqu'aux
+anciennes tailles. Si tout ne tient toujours pas, l'impression est refusee sans
+tronquer les informations.
 L'ouverture ou preparation relue peut ensuite etre imprimee directement avec
 la Brother depuis l'application avec « Imprimer ». Le relais reste disponible
 dans « Autre mode d'impression », sans changer les protections anti-doublon.

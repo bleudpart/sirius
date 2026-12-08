@@ -446,57 +446,123 @@ function LinuxHaccpPrinter() {
 
 export function AndroidHaccpPrinter({ kitchenMode = false }) {
   const available = hasAndroidHaccpPrinter();
-  const [config, setConfig] = useState({ ip: "", model: "QL-820NWB", roll: "DK-22205", widthMm: 62, heightMm: 50, enabled: false });
+  const [config, setConfig] = useState({ ip: "", model: "QL-820NWB", roll: "DK-22205", widthMm: 62, heightMm: 50, enabled: false, keepConnected: false });
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [connection, setConnection] = useState("");
   const [savedIp, setSavedIp] = useState("");
+  const configRef = useRef(config);
+  configRef.current = config;
+  const savedConfigRef = useRef(null);
+  const operationBusy = useRef(false);
+  const connectionAttempt = useRef(0);
+  const recheckConnection = useRef(null);
+  const finishOperation = (attempt) => {
+    operationBusy.current = false; setBusy(false);
+    if (attempt !== connectionAttempt.current && !document.hidden) recheckConnection.current?.();
+  };
   useEffect(() => {
     let active = true;
+    const invalidateAttempt = () => { ++connectionAttempt.current; };
+    const checkRememberedConnection = async () => {
+      const saved = savedConfigRef.current;
+      if (!active || document.hidden || operationBusy.current || !saved?.enabled || !saved.keepConnected
+          || configRef.current.ip !== saved.ip || !configRef.current.keepConnected) return;
+      operationBusy.current = true;
+      const attempt = ++connectionAttempt.current;
+      setBusy(true); setConnection(""); setError("");
+      try {
+        if (!saved.statusCheck) throw new Error("Installez la nouvelle version Android pour connecter la Brother.");
+        const result = await androidHaccpPrinter.checkStatus();
+        if (result?.connected !== true) throw new Error("État Brother non confirmé.");
+        if (active && attempt === connectionAttempt.current && !document.hidden) {
+          setConnection("Brother connectée. Vous pouvez imprimer.");
+        }
+      } catch (failure) {
+        if (active && attempt === connectionAttempt.current && !document.hidden) {
+          setError(`Reconnexion impossible : ${failure.message}`);
+        }
+      } finally {
+        operationBusy.current = false;
+        if (active) {
+          setBusy(false);
+          if (attempt !== connectionAttempt.current && !document.hidden) checkRememberedConnection();
+        }
+      }
+    };
+    recheckConnection.current = checkRememberedConnection;
     if (available) androidHaccpPrinter.getConfig().then((saved) => {
-      if (active) { setConfig(saved); setSavedIp(saved.ip); }
+      if (active) {
+        const restored = { keepConnected: false, ...saved };
+        savedConfigRef.current = restored; configRef.current = restored;
+        setConfig(restored); setSavedIp(restored.ip);
+        checkRememberedConnection();
+      }
     }).catch((failure) => { if (active) setError(failure.message); });
-    return () => { active = false; };
+    const visibility = () => {
+      invalidateAttempt();
+      setConnection("");
+      if (available && !document.hidden) checkRememberedConnection();
+    };
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      active = false; invalidateAttempt();
+      recheckConnection.current = null;
+      document.removeEventListener("visibilitychange", visibility);
+    };
   }, [available]);
-  useEffect(() => {
-    const invalidate = () => { if (document.hidden) setConnection(""); };
-    document.addEventListener("visibilitychange", invalidate);
-    return () => document.removeEventListener("visibilitychange", invalidate);
-  }, []);
   const connect = async (event) => {
-    event.preventDefault(); setBusy(true); setError(""); setMessage(""); setConnection("");
+    event.preventDefault();
+    if (operationBusy.current) return;
+    operationBusy.current = true;
+    const attempt = ++connectionAttempt.current;
+    setBusy(true); setError(""); setMessage(""); setConnection("");
     try {
       const settings = validateAndroidPrinter({ ...config, enabled: true });
       if ((await androidHaccpPrinter.requestNetworkAccess())?.granted !== true) {
         throw new Error("Permission réseau local refusée. Autorisez-la dans les paramètres Android.");
       }
       const saved = await androidHaccpPrinter.configure(settings);
+      savedConfigRef.current = saved;
       setConfig(saved); setSavedIp(saved.ip);
+      if (settings.keepConnected && saved.keepConnected !== true) {
+        throw new Error("Installez la nouvelle version Android pour mémoriser la connexion Brother.");
+      }
       if (!saved.statusCheck) throw new Error("Installez la nouvelle version Android pour connecter la Brother.");
       const result = await androidHaccpPrinter.checkStatus();
       if (result?.connected !== true) throw new Error("État Brother non confirmé.");
-      setConnection("Brother connectée. Vous pouvez imprimer.");
+      if (attempt === connectionAttempt.current && !document.hidden) {
+        setConnection("Brother connectée. Vous pouvez imprimer.");
+      }
     } catch (failure) { setError(`Connexion impossible : ${failure.message}`); }
-    finally { setBusy(false); }
+    finally { finishOperation(attempt); }
   };
   const useRelay = async () => {
+    if (operationBusy.current) return;
+    operationBusy.current = true;
+    const attempt = ++connectionAttempt.current;
     setBusy(true); setError(""); setMessage(""); setConnection("");
     try {
       const saved = await androidHaccpPrinter.configure({ ...config, enabled: false });
+      savedConfigRef.current = saved;
       setConfig(saved); setSavedIp(saved.ip);
       setMessage("Impression directe désactivée sur ce téléphone. Le relais sera utilisé.");
     } catch (failure) { setError(failure.message); }
-    finally { setBusy(false); }
+    finally { finishOperation(attempt); }
   };
   const test = async () => {
+    if (operationBusy.current) return;
+    operationBusy.current = true;
+    const attempt = connectionAttempt.current;
     setBusy(true); setError(""); setMessage("");
     try {
-      const result = await androidHaccpPrinter.printTest();
+      if (config.preparationTest !== true) throw new Error("Installez la nouvelle version Android pour le TEST de préparation.");
+      const result = await androidHaccpPrinter.printTest({ preparation: true });
       if (result?.accepted !== true) throw new Error(result?.detail || "Test non confirmé : vérifiez le papier, aucun nouvel essai automatique.");
       setMessage("TEST hors registre : SDK Brother sans erreur. Vérifiez le papier, les marges et la coupe.");
     } catch (failure) { setError(failure.message); }
-    finally { setBusy(false); }
+    finally { finishOperation(attempt); }
   };
   return <section aria-label="Imprimante ΣIRIUS">
     <h4>Imprimante Android Wi-Fi · Brother QL-820NWBc</h4>
@@ -504,14 +570,18 @@ export function AndroidHaccpPrinter({ kitchenMode = false }) {
       <form onSubmit={connect}><fieldset disabled={busy} style={{ display: "grid", gap: 8 }}>
         <legend>Impression directe depuis ce téléphone, sans PC</legend>
         <label>Adresse IP de la Brother<input required inputMode="decimal" placeholder="192.168.1.50" value={config.ip}
-          onChange={(e) => { setConfig({ ...config, ip: e.target.value }); setConnection(""); setError(""); }} /></label>
+          onChange={(e) => { ++connectionAttempt.current; setConfig({ ...config, ip: e.target.value }); setConnection(""); setError(""); }} /></label>
+        <label><input type="checkbox" checked={config.keepConnected === true}
+          onChange={(e) => { ++connectionAttempt.current; setConfig({ ...config, keepConnected: e.target.checked }); setConnection(""); setError(""); }} />
+          Rester connecté à la Brother</label>
+        <p>Enregistré avec « Connecter la Brother ». Vérification automatique au retour dans ΣIRIUS, sans impression ni connexion garantie en veille.</p>
         <button type="submit">{busy ? "Connexion en cours…" : "Connecter la Brother"}</button>
       </fieldset></form>
       {connection && <p role="status">{connection}</p>}
       <p>Même Wi-Fi que la Brother, sans VPN. Vérifiez la sortie papier avant de coller l’étiquette.</p>
       <details><summary>Test et options</summary>
         <p>Rouleau DK-22205 · étiquette 62 × 50 mm · Brother QL-820NWBc ou QL-820NWB.</p>
-        <button type="button" disabled={busy || !config.enabled || config.ip !== savedIp} onClick={test}>Imprimer une étiquette TEST — hors registre</button>
+        <button type="button" disabled={busy || !config.enabled || config.ip !== savedIp} onClick={test}>Imprimer TEST de préparation — hors registre</button>
         {!kitchenMode && <button type="button" disabled={busy || !config.enabled} onClick={useRelay}>Utiliser le relais à la place</button>}
         <p>
           Autorisez l’accès au réseau local si Android le demande.

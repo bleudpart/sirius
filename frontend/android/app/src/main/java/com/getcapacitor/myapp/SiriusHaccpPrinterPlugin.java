@@ -3,15 +3,9 @@ package fr.sirius_assistant.app;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Typeface;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.os.Build;
-import android.text.Layout;
-import android.text.StaticLayout;
-import android.text.TextPaint;
 import android.util.Log;
 
 import com.brother.sdk.lmprinter.Channel;
@@ -77,12 +71,14 @@ public class SiriusHaccpPrinterPlugin extends Plugin {
         result.put("deviceId", prefs.getString("device_id", ""));
         result.put("ip", prefs.getString("ip", ""));
         result.put("enabled", prefs.getBoolean("enabled", false));
+        result.put("keepConnected", prefs.getBoolean("keep_connected", false));
         result.put("model", "QL-820NWB");
         result.put("roll", "DK-22205");
         result.put("widthMm", 62);
         result.put("heightMm", 50);
         result.put("networkGranted", networkGranted());
         result.put("preparationLabels", true);
+        result.put("preparationTest", true);
         result.put("statusCheck", true);
         return result;
     }
@@ -115,7 +111,8 @@ public class SiriusHaccpPrinterPlugin extends Plugin {
                     || call.getInt("widthMm", 0) != 62 || call.getInt("heightMm", 0) != 50) {
                 throw new IllegalArgumentException("Uniquement Brother QL-820NWBc / QL-820NWB, DK-22205, 62 x 50 mm.");
             }
-            if (!prefs.edit().putString("ip", ip).putBoolean("enabled", call.getBoolean("enabled", false)).commit()) {
+            if (!prefs.edit().putString("ip", ip).putBoolean("enabled", call.getBoolean("enabled", false))
+                    .putBoolean("keep_connected", call.getBoolean("keepConnected", prefs.getBoolean("keep_connected", false))).commit()) {
                 throw new IllegalStateException("Configuration non sauvegardee.");
             }
             call.resolve(config());
@@ -195,60 +192,41 @@ public class SiriusHaccpPrinterPlugin extends Plugin {
         }
     }
 
-    private Bitmap render(JSObject job, boolean test) {
-        // DK-22205 : largeur imprimable Brother 696 points a 300 dpi ; coupe a 50 mm.
-        Bitmap bitmap = Bitmap.createBitmap(696, 591, Bitmap.Config.ARGB_8888);
-        bitmap.setDensity(300);
-        try {
-            Canvas canvas = new Canvas(bitmap);
-            canvas.drawColor(Color.WHITE);
-            String header;
-            String product;
-            String body;
-            boolean preparation = !test && "preparation".equals(job.getString("operation"));
-            if (test) {
-                header = "SIRIUS · TEST — HORS REGISTRE";
+    private Bitmap render(JSObject job, boolean test, boolean preparationTest) {
+        String header;
+        String product;
+        String body;
+        boolean preparation = preparationTest || (!test && "preparation".equals(job.getString("operation")));
+        if (test) {
+            if (preparationTest) {
+                header = "ΣIRIUS · TEST PREPARATION";
+                product = "PRODUIT TEST — NE PAS COLLER";
+                body = "Lot : TEST\nFabrication : JJ/MM/AAAA HH:MM\nDLC interne : JJ/MM/AAAA HH:MM\nConservation : ESSAI SANS DENREE";
+            } else {
+                header = "ΣIRIUS · TEST — HORS REGISTRE";
                 product = "TEST BROTHER QL-820NWBc";
                 body = "DK-22205 · 62 x 50 mm\nVerifier marges, lisibilite et coupe.\nAUCUNE DENREE — NE PAS COLLER";
-            } else {
-                Iterator<String> keys = job.keys();
-                Set<String> allowedKeys = preparation ? PREPARATION_KEYS : JOB_KEYS;
-                while (keys.hasNext()) if (!allowedKeys.contains(keys.next())) {
-                    throw new IllegalArgumentException("Payload d'etiquette non autorise.");
-                }
-                Integer labelId = job.getInteger("labelId");
-                if (labelId == null || labelId <= 0) throw new IllegalArgumentException("Fiche invalide.");
-                header = "ΣIRIUS · " + (preparation ? "PREPARATION" : "OUVERTURE") + " #" + labelId;
-                product = HaccpPrinterRules.text(job.getString("product"), 255);
-                body = HaccpPrinterRules.labelBody(preparation, job.getString("lot"),
-                    job.getString(preparation ? "prepared" : "opened"), job.getString("deadline"),
-                    job.getString("operator"), job.getString("storage"));
             }
-            int y = line(canvas, header, 18, 30, true);
-            y = line(canvas, product, y + 8, 40, true);
-            y = line(canvas, body, y + 10, preparation ? 30 : 34, false);
-            y = line(canvas, preparation
+        } else {
+            Iterator<String> keys = job.keys();
+            Set<String> allowedKeys = preparation ? PREPARATION_KEYS : JOB_KEYS;
+            while (keys.hasNext()) if (!allowedKeys.contains(keys.next())) {
+                throw new IllegalArgumentException("Payload d'etiquette non autorise.");
+            }
+            Integer labelId = job.getInteger("labelId");
+            if (labelId == null || labelId <= 0) throw new IllegalArgumentException("Fiche invalide.");
+            header = "ΣIRIUS · " + (preparation ? "PREPARATION" : "OUVERTURE") + " #" + labelId;
+            product = HaccpPrinterRules.text(job.getString("product"), 255);
+            body = HaccpPrinterRules.labelBody(preparation, job.getString("lot"),
+                job.getString(preparation ? "prepared" : "opened"), job.getString("deadline"),
+                job.getString("operator"), job.getString("storage"));
+        }
+        String footer = preparationTest
+            ? "TEST — NE PAS COLLER · AUCUNE FICHE HACCP CREEE"
+            : preparation
                 ? "Europe/Paris · Respecter la duree et les conditions PMS declarees au registre."
-                : "Europe/Paris · Respecter les consignes fabricant/PMS. Regle et original conserves au registre.",
-                y + 12, 28, false);
-            if (y > 573) throw new IllegalArgumentException("Etiquette trop longue pour 62 x 50 mm : aucune impression, aucune troncature.");
-            return bitmap;
-        } catch (RuntimeException error) { bitmap.recycle(); throw error; }
-    }
-
-    private int line(Canvas canvas, String text, int top, int size, boolean bold) {
-        TextPaint paint = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
-        paint.setColor(Color.BLACK);
-        paint.setTextSize(size);
-        paint.setTypeface(bold ? Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) : Typeface.SANS_SERIF);
-        StaticLayout layout = StaticLayout.Builder.obtain(text, 0, text.length(), paint, 660)
-            .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).build();
-        if (top + layout.getHeight() > 573) throw new IllegalArgumentException("Debordement etiquette : reduire le contenu, aucune troncature.");
-        canvas.save();
-        canvas.translate(18, top);
-        layout.draw(canvas);
-        canvas.restore();
-        return top + layout.getHeight();
+                : "Europe/Paris · Respecter les consignes fabricant/PMS. Regle et original conserves au registre.";
+        return HaccpLabelRenderer.render(header, product, body, footer, preparation);
     }
 
     private void begin(PluginCall call, boolean test) {
@@ -260,10 +238,11 @@ public class SiriusHaccpPrinterPlugin extends Plugin {
             String ip = readyPrinterIp();
             JSObject job = test ? new JSObject() : call.getObject("job");
             if (job == null) throw new IllegalArgumentException("Demande serveur requise.");
+            boolean preparationTest = test && call.getBoolean("preparation", false);
             String id = test ? "test-" + UUID.randomUUID() : HaccpPrinterRules.jobId(job.getString("id"));
             String key = "job:" + id;
             if (prefs.contains(key)) throw new IllegalStateException("Demande deja journalisee : verifier le papier, aucune reimpression.");
-            Bitmap bitmap = render(job, test);
+            Bitmap bitmap = render(job, test, preparationTest);
             JSObject journal = new JSObject();
             journal.put("id", id);
             journal.put("labelId", test ? 0 : job.getInteger("labelId"));

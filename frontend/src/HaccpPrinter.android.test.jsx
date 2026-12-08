@@ -9,7 +9,7 @@ jest.mock("@capacitor/core", () => ({
 }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const plugin = registerPlugin.mock.results[0].value;
-const config = { deviceId: "phone", ip: "192.168.1.50", enabled: true, model: "QL-820NWB", roll: "DK-22205", widthMm: 62, heightMm: 50, statusCheck: true };
+const config = { deviceId: "phone", ip: "192.168.1.50", enabled: true, model: "QL-820NWB", roll: "DK-22205", widthMm: 62, heightMm: 50, statusCheck: true, preparationTest: true, keepConnected: false };
 let host, root, oldFetch;
 beforeEach(() => {
   jest.clearAllMocks();
@@ -26,6 +26,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove(); global.fetch = oldFetch;
+  jest.restoreAllMocks();
 });
 
 test("one connection action activates, saves and checks the Brother without printing or assigning a Windows station", async () => {
@@ -44,13 +45,116 @@ test("one connection action activates, saves and checks the Brother without prin
   expect(host.textContent).not.toContain("Vérifier la connexion");
 });
 
-test("TEST is explicit, out of registry and does not create any server label or job", async () => {
+test("preparation TEST is explicit, out of registry and does not create any server label or job", async () => {
   await act(async () => root.render(<HaccpPrinter />));
-  await act(async () => [...host.querySelectorAll("button")].find((item) => item.textContent.includes("TEST")).click());
-  expect(plugin.printTest).toHaveBeenCalledTimes(1);
+  await act(async () => [...host.querySelectorAll("button")].find((item) => item.textContent.includes("TEST de préparation")).click());
+  expect(plugin.printTest).toHaveBeenCalledWith({ preparation: true });
   expect(global.fetch).not.toHaveBeenCalled();
   expect(host.textContent).toContain("TEST hors registre");
   expect(host.textContent).toContain("Vérifiez le papier");
+});
+
+test("the QR kitchen offers the same preparation TEST without creating a record", async () => {
+  await act(async () => root.render(<AndroidHaccpPrinter kitchenMode />));
+  const options = [...host.querySelectorAll("details")].find((item) => item.querySelector("summary")?.textContent === "Test et options");
+  expect(options).toBeDefined();
+  await act(async () => options.querySelector("summary").click());
+  expect(options.open).toBe(true);
+  await act(async () => options.querySelector("button").click());
+  expect(plugin.printTest).toHaveBeenCalledTimes(1);
+  expect(plugin.printTest).toHaveBeenCalledWith({ preparation: true });
+  expect(global.fetch).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("TEST hors registre");
+});
+
+test("an older Android app cannot silently print the wrong kind of TEST", async () => {
+  plugin.getConfig.mockResolvedValue({ ...config, preparationTest: undefined });
+  await act(async () => root.render(<AndroidHaccpPrinter kitchenMode />));
+  await act(async () => [...host.querySelectorAll("button")].find((item) => item.textContent.includes("TEST de préparation")).click());
+  expect(plugin.printTest).not.toHaveBeenCalled();
+  expect(host.querySelector('[role="alert"]').textContent).toContain("nouvelle version Android pour le TEST");
+});
+
+test("remembering the Brother saves the choice with the connection action", async () => {
+  const hidden = jest.spyOn(document, "hidden", "get").mockReturnValue(false);
+  await act(async () => root.render(<HaccpPrinter />));
+  await act(async () => host.querySelector('input[type="checkbox"]').click());
+  expect(plugin.configure).not.toHaveBeenCalled();
+  await act(async () => host.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(plugin.configure).toHaveBeenCalledWith({ ...config, keepConnected: true });
+  expect(host.querySelector('input[type="checkbox"]').checked).toBe(true);
+  await act(async () => host.querySelector('input[type="checkbox"]').click());
+  await act(async () => host.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(plugin.configure).toHaveBeenLastCalledWith(config);
+  hidden.mockReturnValue(true);
+  await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+  hidden.mockReturnValue(false);
+  await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+  expect(plugin.checkStatus).toHaveBeenCalledTimes(2);
+  expect(plugin.printTest).not.toHaveBeenCalled();
+  expect(global.fetch).not.toHaveBeenCalled();
+});
+
+test("an older APK cannot silently ignore the remembered-connection choice", async () => {
+  plugin.configure.mockResolvedValue({ ...config, keepConnected: undefined });
+  await act(async () => root.render(<HaccpPrinter />));
+  await act(async () => host.querySelector('input[type="checkbox"]').click());
+  await act(async () => host.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(host.querySelector('[role="alert"]').textContent).toContain("nouvelle version Android pour mémoriser");
+  expect(plugin.checkStatus).not.toHaveBeenCalled();
+  expect(plugin.printTest).not.toHaveBeenCalled();
+});
+
+test("a remembered Brother is checked on reopening and return, without printing or stale success when offline", async () => {
+  const hidden = jest.spyOn(document, "hidden", "get").mockReturnValue(false);
+  plugin.getConfig.mockResolvedValue({ ...config, keepConnected: true });
+  await act(async () => root.render(<HaccpPrinter />));
+  expect(host.querySelector('input[type="checkbox"]').checked).toBe(true);
+  expect(host.textContent).toContain("Brother connectée.");
+  expect(plugin.checkStatus).toHaveBeenCalledTimes(1);
+  hidden.mockReturnValue(true);
+  await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+  expect(host.textContent).not.toContain("Brother connectée.");
+  hidden.mockReturnValue(false);
+  plugin.checkStatus.mockRejectedValueOnce(new Error("Brother hors ligne"));
+  await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+  expect(plugin.checkStatus).toHaveBeenCalledTimes(2);
+  expect(host.querySelector('[role="alert"]').textContent).toContain("Reconnexion impossible : Brother hors ligne");
+  expect(host.textContent).not.toContain("Brother connectée.");
+  expect(plugin.configure).not.toHaveBeenCalled();
+  expect(plugin.requestNetworkAccess).not.toHaveBeenCalled();
+  expect(plugin.printTest).not.toHaveBeenCalled();
+  expect(global.fetch).not.toHaveBeenCalled();
+});
+
+test("a status response received after leaving the app does not restore a connected message", async () => {
+  const hidden = jest.spyOn(document, "hidden", "get").mockReturnValue(false);
+  let resolveStatus;
+  plugin.getConfig.mockResolvedValue({ ...config, keepConnected: true });
+  plugin.checkStatus.mockReturnValueOnce(new Promise((resolve) => { resolveStatus = resolve; }));
+  await act(async () => root.render(<HaccpPrinter />));
+  hidden.mockReturnValue(true);
+  await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+  await act(async () => resolveStatus({ connected: true }));
+  expect(host.textContent).not.toContain("Brother connectée.");
+  expect(plugin.printTest).not.toHaveBeenCalled();
+});
+
+test("a quick return waits for an ongoing check and verifies again without overlapping calls", async () => {
+  const hidden = jest.spyOn(document, "hidden", "get").mockReturnValue(false);
+  let resolveStatus;
+  plugin.getConfig.mockResolvedValue({ ...config, keepConnected: true });
+  plugin.checkStatus.mockReturnValueOnce(new Promise((resolve) => { resolveStatus = resolve; }));
+  await act(async () => root.render(<HaccpPrinter />));
+  hidden.mockReturnValue(true);
+  await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+  hidden.mockReturnValue(false);
+  await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+  expect(plugin.checkStatus).toHaveBeenCalledTimes(1);
+  await act(async () => resolveStatus({ connected: true }));
+  expect(plugin.checkStatus).toHaveBeenCalledTimes(2);
+  expect(host.textContent).toContain("Brother connectée.");
+  expect(plugin.printTest).not.toHaveBeenCalled();
 });
 
 test("test errors are not disguised as success or retried", async () => {

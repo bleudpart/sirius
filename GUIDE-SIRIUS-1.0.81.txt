@@ -1,0 +1,9 @@
+ΣIRIUS 1.0.81 - NOTE DE VERSION
+==============================
+
+Dans ΣIRIUS Cuisine sur Android, un TEST de préparation peut être imprimé
+hors registre, sans créer de fiche HACCP. La connexion à la Brother peut être
+mémorisée et vérifiée au retour dans l'application.
+
+Cette note ne confirme pas à elle seule que les fichiers ont été construits,
+installés, testés ou publiés.
