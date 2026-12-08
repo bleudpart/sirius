@@ -1,0 +1,74 @@
+import { matchPreparation, parseDlcLabelCommand, printVoiceDlcLabels } from "./haccpVoiceLabels";
+
+const LIST = {
+  version: 4, noms: ["Sauce tomate", "Sauce béchamel", "Riz cuit"], duree_heures: 72,
+  reference_pms: "PMS cuisine 2026", regles: { "Riz cuit": { heures: 24, conditions: "0 à 3 °C" } },
+};
+
+function jsonResponse(body, status = 200) {
+  return { ok: status < 400, status, json: async () => body };
+}
+
+let oldCrypto;
+beforeEach(() => {
+  localStorage.setItem("sirius.haccp.establishment", "Le Bistrot");
+  oldCrypto = global.crypto;
+  global.crypto = { randomUUID: jest.fn(() => "11111111-1111-4111-8111-111111111111") };
+});
+
+afterEach(() => {
+  global.crypto = oldCrypto;
+  localStorage.clear();
+  delete global.fetch;
+});
+
+test("reconnaît les commandes vocales d’étiquettes DLC", () => {
+  expect(parseDlcLabelCommand("Sirius, imprime trois étiquettes pour la sauce tomate"))
+    .toEqual({ count: 3, product: "sauce tomate" });
+  expect(parseDlcLabelCommand("édite-moi 2 étiquettes DLC riz cuit s'il te plaît"))
+    .toEqual({ count: 2, product: "riz cuit" });
+  expect(parseDlcLabelCommand("imprime une étiquette")).toEqual({ count: 1, product: "" });
+  expect(parseDlcLabelCommand("combien d’étiquettes imprimées aujourd’hui")).toBeNull();
+  expect(parseDlcLabelCommand("imprime une étiquette d’ouverture du lait")).toBeNull();
+  expect(parseDlcLabelCommand("imprime le rapport")).toBeNull();
+});
+
+test("retrouve le produit de la mise en place sans deviner en cas d’ambiguïté", () => {
+  expect(matchPreparation("la sauce tomate préparée ce matin", LIST.noms).name).toBe("Sauce tomate");
+  expect(matchPreparation("sauce", LIST.noms)).toEqual({ name: null, candidates: ["Sauce tomate", "Sauce béchamel"] });
+  expect(matchPreparation("purée", LIST.noms)).toEqual({ name: null, candidates: [] });
+});
+
+test("crée chaque fiche avec la règle validée puis l’imprime", async () => {
+  const posted = [];
+  global.fetch = jest.fn(async (url, options = {}) => {
+    if (String(url).includes("/haccp/preparations/liste")) return jsonResponse(LIST);
+    posted.push(JSON.parse(options.body));
+    return jsonResponse({ id: 40 + posted.length, dlc_secondaire: "2026-12-09T16:00:00Z" }, 201);
+  });
+  const print = jest.fn(async () => ({ status: "accepted" }));
+  const outcome = await printVoiceDlcLabels({ count: 2, product: "riz cuit" }, { print });
+  expect(posted).toHaveLength(2);
+  expect(posted[0]).toMatchObject({
+    nom_produit: "Riz cuit", restaurant_name: "Le Bistrot", duree_conservation_heures: 24,
+    conditions_conservation: "0 à 3 °C", justification_duree: "PMS cuisine 2026", regle_confirmee: true, liste_version: 4,
+  });
+  expect(print.mock.calls).toEqual([[41, "preparation"], [42, "preparation"]]);
+  expect(outcome.message).toMatch(/^C’est parti : 2 étiquettes Riz cuit, DLC mercredi 9 décembre à 17 h 00/);
+});
+
+test("refuse d’inventer une DLC pour un produit inconnu", async () => {
+  global.fetch = jest.fn(async () => jsonResponse(LIST));
+  const print = jest.fn();
+  const outcome = await printVoiceDlcLabels({ count: 1, product: "purée" }, { print });
+  expect(outcome.message).toMatch(/je n’invente pas de DLC/);
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  expect(print).not.toHaveBeenCalled();
+});
+
+test("demande le produit quand il manque", async () => {
+  global.fetch = jest.fn(async () => jsonResponse(LIST));
+  const outcome = await printVoiceDlcLabels({ count: 3, product: "" });
+  expect(outcome).toMatchObject({ needsProduct: true, count: 3 });
+  expect(outcome.message).toMatch(/^Pour quel produit \?/);
+});

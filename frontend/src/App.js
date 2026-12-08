@@ -37,6 +37,7 @@ import MobileNavigation from "@/MobileNavigation";
 import { WorkspaceClock, WorkspaceNavigation, WorkspaceSummary } from "@/components/WorkspaceRails";
 import { useAuth } from "@/AuthGate";
 import { useHaccpPrinterRelay } from "./HaccpPrinter";
+import { parseDlcLabelCommand, printVoiceDlcLabels, productReply } from "./haccpVoiceLabels";
 import { useHaccpRelevePrintRelay } from "./haccpRelevePrinter";
 import useMailCache from "@/hooks/useMailCache";
 import { App as CapacitorApp } from "@capacitor/app";
@@ -613,6 +614,7 @@ function App() {
   // handleCommand est redéfini à chaque rendu : la référence évite que processCommand ne fige une version périmée.
   const handleCommandRef = useRef(null);
   const chronosConfirmationRef = useRef(null);
+  const dlcLabelPendingRef = useRef(null);
   const workPreviewPendingRef = useRef(false);
   const haccpActivityPendingRef = useRef(null);
   const workConversationContextRef = useRef({ work_context_clear: true });
@@ -4316,6 +4318,31 @@ function App() {
     workPreviewPendingRef.current = false;
     if (previewReply) {
       void resolveIntent(previewReply);
+      return;
+    }
+    // Étiquettes DLC à la voix : « imprime deux étiquettes sauce tomate », sans passer par la page Cuisine.
+    const pendingLabels = dlcLabelPendingRef.current;
+    dlcLabelPendingRef.current = null;
+    const labelRequest = parseDlcLabelCommand(command)
+      || (pendingLabels && productReply(command).split(" ").length <= 5
+        && !/^(?:non|annule|laisse tomber|stop)\b/.test(closeCommand)
+        ? { count: pendingLabels.count, product: productReply(command) } : null);
+    if (labelRequest) {
+      releaseBulletinFocus(lastBulletinRef.current);
+      setText("Étiquette DLC en cours…");
+      setStatus("thinking");
+      printVoiceDlcLabels(labelRequest)
+        .then((outcome) => {
+          if (outcome.needsProduct) dlcLabelPendingRef.current = { count: outcome.count };
+          return outcome.message;
+        })
+        .catch((failure) => `Étiquette non confirmée : ${failure.message}`)
+        .then((message) => {
+          showOnDisplay({ type: "message", titre: "ÉTIQUETTES DLC", contenu: message });
+          setText(message);
+          setStatus("speaking");
+          speakOut(message);
+        });
       return;
     }
     if (isOperationalCommand(command) && !isNamedModuleOpenRequest(command, moduleItemsRef.current, MODULE_ALIASES)) {

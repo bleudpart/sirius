@@ -4,6 +4,7 @@ import { checkHaccpResponse, haccpFetch } from "./haccpRequest";
 import HaccpLabelCapture from "./HaccpLabelCapture";
 import HaccpPrinter from "./HaccpPrinter";
 import { suggestPreparationRule } from "./haccpShelfLife";
+import { currentParisTime } from "./haccpVoiceLabels";
 import "./HaccpWorkspace.css";
 
 const EMPTY = { product: "", quantity: "", lot: "", manufacturedAt: "", utcOffset: "", hours: "", conditions: "", reason: "", operator: "Cuisine" };
@@ -35,21 +36,6 @@ function savedRule(list, name) {
 function editableRules(list) {
   return Object.fromEntries(Object.entries(list.regles || {})
     .map(([name, rule]) => [name, { hours: String(rule.heures), conditions: rule.conditions }]));
-}
-
-function currentParisTime() {
-  const now = new Date();
-  const formatter = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
-  });
-  const parts = Object.fromEntries(formatter.formatToParts(now).map(({ type, value }) => [type, value]));
-  const local = `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}`;
-  const localUtc = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day),
-    Number(parts.hour), Number(parts.minute), Number(parts.second));
-  const minutes = Math.round((localUtc - Math.floor(now.getTime() / 1000) * 1000) / 60000);
-  if (minutes !== 60 && minutes !== 120) throw new Error("Décalage Europe/Paris indisponible.");
-  return { local, offset: minutes === 120 ? "+02:00" : "+01:00" };
 }
 
 export default function HaccpPreparation({ establishmentName, sessionReady, kitchenToken = "" }) {
