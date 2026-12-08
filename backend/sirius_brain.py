@@ -1841,10 +1841,13 @@ async def ask_sirius(prompt, history=None, profile=None, memory=None, mode="norm
         )
 
         last_error = None
+        clients = {}
         for route_service, route_key, model_name in routes:
             try:
-                # Client partagé (pool de connexions conservé) : pas de handshake TLS répété.
-                resp = await fast_client(route_service, route_key).chat.completions.create(
+                # Un client par fournisseur (pool de connexions conservé) : pas de handshake TLS répété.
+                if (route_service, route_key) not in clients:
+                    clients[(route_service, route_key)] = fast_client(route_service, route_key)
+                resp = await clients[(route_service, route_key)].chat.completions.create(
                     model=model_name,
                     messages=[
                         {"role": "system", "content": sys_prompt + json_instruction},
@@ -1960,8 +1963,12 @@ async def ask_sirius_stream(prompt, history=None, profile=None, memory=None, mod
     # Historique resserré : 10 messages à 800 caractères, 6 en réflexion pour un premier mot plus
     # rapide — la mémoire épisodique condensée prend déjà le relais pour le contexte plus ancien.
     history_messages = _conversation_history(history, REFLECTION_HISTORY_MESSAGES if reflect else 10)
+    clients = {}
+    for route_service, route_key, _ in routes:
+        if (route_service, route_key) not in clients:
+            clients[(route_service, route_key)] = fast_client(route_service, route_key)
     fast_providers = [
-        (fast_client(route_service, route_key), name, 0.8, fast_options(route_service, max_tokens, effort))
+        (clients[(route_service, route_key)], name, 0.8, fast_options(route_service, max_tokens, effort))
         for route_service, route_key, name in routes
     ]
     kimi_provider = [(None, K3_MODEL, 0.6, kimi_answer_options(max_tokens))] if k3_key else []
