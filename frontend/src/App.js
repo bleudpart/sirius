@@ -1735,7 +1735,7 @@ function App() {
     };
 
     // -------------------------------------------------------------
-    // NIVEAU 1 : VOIE FLUX STREAM (SSE) avec timeout global de 60 s
+    // NIVEAU 1 : VOIE FLUX STREAM (SSE) avec timeout global de 90 s
     // -------------------------------------------------------------
     let streamProducedOutput = false;
     let streamTimedOut = false;
@@ -1870,7 +1870,7 @@ function App() {
     } catch (e) {
       streamTimedOut = isAbortError(e) && !externalSignal.aborted;
       if (streamTimedOut || !isAbortError(e)) {
-        console.warn("⚠️ Stream interrompu ou timeout (60s) -> Passage en voie classique...", e);
+        console.warn("⚠️ Stream interrompu ou timeout (90s) -> Passage en voie classique...", e);
       }
       if (externalSignal?.aborted) {
         streamDisplayIdRef.current = null; // prochaine réponse : nouvelle fenêtre propre

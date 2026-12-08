@@ -14,6 +14,7 @@ import { saveVoiceVocabulary } from "./voiceVocabulary";
 import { requireVoiceIdentity, verifyVoiceIdentity } from "./voiceIdentity";
 import { collectVoiceDiagnostic } from "./voiceDiagnostic";
 import { APP_RELEASE, APP_VERSION } from "./version";
+import { ASSISTANT_TIMEOUTS } from "./services/assistantApi";
 
 jest.mock("./voiceDiagnostic", () => ({ collectVoiceDiagnostic: jest.fn() }));
 jest.mock("@capacitor/app", () => ({ App: { exitApp: jest.fn().mockResolvedValue() } }));
@@ -1452,7 +1453,7 @@ test("a deep stream timeout uses fast HTTP fallback without changing the saved m
   });
   await mount();
   await send("Explique le ciel bleu");
-  await act(async () => jest.advanceTimersByTime(60000));
+  await act(async () => jest.advanceTimersByTime(ASSISTANT_TIMEOUTS.stream));
   const stream = global.fetch.mock.calls.find(([url]) => String(url).endsWith("/chat/stream"));
   const fallback = global.fetch.mock.calls.find(([url]) => String(url).endsWith("/chat"));
   expect(JSON.parse(stream[1].body).ia_mode).toBe("profond");
