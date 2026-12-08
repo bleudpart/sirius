@@ -106,17 +106,71 @@ def fast_client(service, key):
     return _cerebras_clients[cache_key]
 
 
-def fast_options(service, output_tokens):
+# Budget de réflexion cachée : gpt-oss compte son raisonnement dans la limite de génération.
+REFLECTION_THINKING_TOKENS = 12000
+
+
+def fast_options(service, output_tokens, effort="low"):
+    thinking = REFLECTION_THINKING_TOKENS if effort == "high" else 2048
     if service == "cerebras":
         return {
-            "max_completion_tokens": output_tokens + 2048,
-            "extra_body": {"reasoning_effort": "low", "reasoning_format": "hidden"},
+            "max_completion_tokens": output_tokens + thinking,
+            "extra_body": {"reasoning_effort": effort, "reasoning_format": "hidden"},
         }
     return {
-        "max_tokens": output_tokens,
+        "max_tokens": output_tokens + (REFLECTION_THINKING_TOKENS if effort == "high" else 0),
         "top_p": 0.95, "presence_penalty": 0.9, "frequency_penalty": 0.4,
-        "extra_body": GROQ_JSON_OPTIONS,
+        "extra_body": GROQ_JSON_OPTIONS if effort == "low" else {"reasoning_effort": effort},
     }
+
+
+def reflection_models(models):
+    """Le plus grand modèle d'abord pour une réflexion poussée."""
+    return sorted(models, key=lambda name: "120b" not in name)
+
+
+_REFLECTION_EXPLICIT = re.compile(
+    r"\b(?:reflechis|reflechir|reflexion approfondie|raisonne|prends le temps|pese le pour et le contre"
+    r"|analyse (?:en profondeur|bien|serieusement|precisement|finement)|creuse (?:bien|la question)"
+    r"|en profondeur|etape par etape|verifie bien|sois rigoureux)\b"
+)
+_REFLECTION_COMPLEX = re.compile(
+    r"\b(?:calcule[rsz]?|combien (?:de|d'|me|ca|cela|je|on|faut)\b.*\d|seuil de rentabilite|rentabilite|marge brute"
+    r"|marge nette|cout de revient|food cost|ratio|pourcentage|tva|interets?|amortissement|budget previsionnel"
+    r"|dois[- ]je|devrais[- ]je|vaut[- ]il mieux|faut[- ]il que|que choisir|quel(?:le)? est (?:le|la) meilleure?"
+    r"|compare[rz]?|avantages et inconvenients|strategie|plan d'action|optimise[rz]?|comment ameliorer"
+    r"|demontre|prouve|enigme|probleme de logique|algorithme|bug|deboguer|pourquoi (?:ca|cela|mon) ne marche)\b"
+)
+_REFLECTION_ARITHMETIC = re.compile(r"\d+(?:[.,]\d+)?\s*(?:[x×*/+]|-\s|%|fois|divise|plus|moins)\s*\d")
+
+
+def needs_reflection(prompt: str) -> bool:
+    """Questions qui méritent une vraie réflexion : calculs, décisions, stratégie, logique, code."""
+    text = re.sub(r"\s+", " ", unicodedata.normalize("NFD", str(prompt or "").lower().replace("’", "'"))
+                  .encode("ascii", "ignore").decode()).strip()
+    if not text:
+        return False
+    if _REFLECTION_EXPLICIT.search(text):
+        return True
+    words = len(text.split())
+    if words < 5:
+        return False
+    return bool(_REFLECTION_COMPLEX.search(text) or _REFLECTION_ARITHMETIC.search(text)
+                or (words >= 45 and "?" in text))
+
+
+def reflection_required(prompt: str, mode: str = "normal") -> bool:
+    return (mode or "normal").lower() not in ("turbo", "profond") and needs_reflection(prompt)
+
+
+_REFLECTION_GUIDANCE = (
+    "\n\nMODE RÉFLEXION : cette demande exige un raisonnement rigoureux. Avant de répondre, en silence : "
+    "décompose le problème, identifie toutes les contraintes et données, envisage plusieurs pistes, "
+    "refais chaque calcul une seconde fois par une autre méthode, cherche les failles et les oublis de "
+    "ta solution, puis corrige-la. Ta réponse finale donne d'abord la conclusion ou la décision, puis "
+    "les éléments clés du raisonnement et les chiffres vérifiés. Si une donnée manque, dis laquelle et "
+    "indique l'hypothèse retenue au lieu d'inventer. Indique ton niveau de certitude si elle n'est pas totale."
+)
 
 
 def kimi_answer_options(output_tokens):
@@ -1184,7 +1238,9 @@ def _response_token_budget(prompt: str, mode: str) -> int:
         return 512
     if normalized_mode == "profond":
         return 2600
-    return 2200 if _is_news_request(prompt) else 1200
+    if _is_news_request(prompt):
+        return 2200
+    return 1800 if needs_reflection(prompt) else 1200
 
 
 async def _kimi_answer(prompt, history, profile, memory, mode, mood, key, environment, research, targeted_research,
@@ -1729,6 +1785,7 @@ async def ask_sirius(prompt, history=None, profile=None, memory=None, mode="norm
         }
     research, targeted_research = await _answer_context(research_prompt, mode, serp_key)
     deep_kimi = (mode or "normal").lower() == "profond" and bool(k3_key)
+    reflect = reflection_required(prompt, mode)
 
     if deep_kimi:
         try:
@@ -1749,12 +1806,14 @@ async def ask_sirius(prompt, history=None, profile=None, memory=None, mode="norm
         sys_prompt += _news_answer_guidance(prompt)
         if (mode or "normal").lower() == "profond":
             sys_prompt += _DEEP_ANSWER_GUIDANCE
+        if reflect:
+            sys_prompt += _REFLECTION_GUIDANCE
         # En mode turbo : un seul modèle rapide et un timeout court. En mode normal : tous les modèles
         # de repli disponibles et un délai plus généreux, pour privilégier la qualité de réponse.
-        models_to_try = fast_models[:1] if is_turbo else fast_models
+        models_to_try = fast_models[:1] if is_turbo else (reflection_models(fast_models) if reflect else fast_models)
         # 15 s suffisent largement pour 1200 tokens sur Groq : au-delà, le modèle est bloqué et
         # attendre 30 s par modèle ne fait qu'empiler la latence avant le repli.
-        timeout = 10.0 if is_turbo else 15.0
+        timeout = 10.0 if is_turbo else (45.0 if reflect else 15.0)
         # Réponse conversationnelle : 4096 tokens (~3000 mots) n'a jamais de sens à l'oral et ne
         # fait qu'allonger le pire cas de génération pour rien. Ce chemin classique (voie de
         # secours HTTP simple, sans flux) reste couvert par un plafond bien plus réaliste.
@@ -1790,7 +1849,7 @@ async def ask_sirius(prompt, history=None, profile=None, memory=None, mode="norm
                     ],
                     temperature=0.8,
                     response_format={"type": "json_object"},
-                    **fast_options(service, max_tokens),
+                    **fast_options(service, max_tokens, "high" if reflect else "low"),
                     timeout=timeout,
                 )
                 _require_complete_choice(resp.choices[0])
@@ -1879,6 +1938,9 @@ async def ask_sirius_stream(prompt, history=None, profile=None, memory=None, mod
             yield "Je n'ai pas pu générer de réponse pour le moment. Réessaie dans un instant."
         return
     models_to_try = fast_models[:1] if is_turbo else fast_models
+    reflect = reflection_required(prompt, mode)
+    if reflect:
+        models_to_try = reflection_models(models_to_try)
     if research:
         sys_prompt += "\n\nSOURCES WEB COLLECTÉES :\n" + research
     if needs_targeted_guidance(research_prompt):
@@ -1886,7 +1948,11 @@ async def ask_sirius_stream(prompt, history=None, profile=None, memory=None, mod
     sys_prompt += _news_answer_guidance(prompt)
     if (mode or "normal").lower() == "profond":
         sys_prompt += _DEEP_ANSWER_GUIDANCE
-    timeout = 10.0 if is_turbo else (35.0 if (mode or "normal").lower() == "profond" else 15.0)
+    if reflect:
+        sys_prompt += _REFLECTION_GUIDANCE
+    timeout = 10.0 if is_turbo else (35.0 if (mode or "normal").lower() == "profond" else (45.0 if reflect else 15.0))
+    # La réflexion cachée retarde le premier mot : on attend plus longtemps avant de changer de modèle.
+    first_text_timeout = 30.0 if reflect else min(12.0, timeout)
     max_tokens = _response_token_budget(prompt, mode)
     client_groq = (
         fast_client(service, groq_key)
@@ -1922,9 +1988,10 @@ async def ask_sirius_stream(prompt, history=None, profile=None, memory=None, mod
                 "temperature": temperature,
                 "timeout": timeout,
                 "stream": True,
-                **(fast_options(service, max_tokens) if model_name != K3_MODEL else kimi_answer_options(max_tokens)),
+                **(fast_options(service, max_tokens, "high" if reflect else "low") if model_name != K3_MODEL
+                   else kimi_answer_options(max_tokens)),
             }
-            async for delta in _stream_visible_text(provider, request, first_text_timeout=min(12.0, timeout)):
+            async for delta in _stream_visible_text(provider, request, first_text_timeout=first_text_timeout):
                 if targeted_research and is_targeted_factual_question(prompt):
                     buffered_targeted_answer.append(delta)
                 else:

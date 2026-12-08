@@ -1794,6 +1794,9 @@ function App() {
                 speakChunk(m[1]);
                 pending = pending.slice(m[0].length);
               }
+            } else if (ev.type === "status" && ev.phase === "reflexion") {
+              setText("ΣIRIUS réfléchit en profondeur…");
+              if (pid && progress?.log) progress.log(pid, "Réflexion approfondie et vérification...", 40);
             } else if (ev.type === "done") {
               data = ev;
             } else if (ev.type === "error") {

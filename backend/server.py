@@ -885,9 +885,13 @@ async def _chat_stream_reply(req: ChatRequest, request: Request, user: dict):
                 answer = autonomous_action["technical_comment"]
                 yield f"data: {json.dumps({'type': 'delta', 'text': answer}, ensure_ascii=False)}\n\n"
             else:
-                from sirius_brain import ask_sirius_stream, could_become_ignored_marker, is_ignored_answer
+                from sirius_brain import (
+                    ask_sirius_stream, could_become_ignored_marker, is_ignored_answer, reflection_required,
+                )
                 parts = []
                 held = True
+                if reflection_required(texte, effective_mode):
+                    yield f"data: {json.dumps({'type': 'status', 'phase': 'reflexion'})}\n\n"
                 source = ask_sirius_stream(
                     prompt=texte,
                     history=history,

@@ -405,6 +405,57 @@ def test_normal_mode_improves_answer_guidance_without_an_extra_reflection_call(m
     assert payload["extra_body"] == {"reasoning_effort": "low"}
 
 
+@pytest.mark.parametrize("prompt, expected", [
+    ("Bonjour Sirius", False),
+    ("Quelle heure est-il ?", False),
+    ("Mets la musique un peu plus fort", False),
+    ("Réfléchis bien", True),
+    ("Calcule la marge si je vends un plat 18 euros avec 5,40 de matière", True),
+    ("Vaut-il mieux embaucher un commis ou acheter un four mixte ?", True),
+    ("Combien me coûte 12 kilos à 7,5 euros le kilo ?", True),
+])
+def test_reflection_triggers_only_on_demanding_questions(prompt, expected):
+    assert brain.needs_reflection(prompt) is expected
+
+
+def test_reflection_is_skipped_in_turbo_and_left_to_kimi_in_deep_mode():
+    prompt = "Vaut-il mieux embaucher un commis ou acheter un four mixte ?"
+    assert brain.reflection_required(prompt, "normal")
+    assert not brain.reflection_required(prompt, "turbo")
+    assert not brain.reflection_required(prompt, "profond")
+
+
+def test_reflection_options_raise_reasoning_effort_and_budget():
+    assert brain.fast_options("cerebras", 1800, "high") == {
+        "max_completion_tokens": 1800 + brain.REFLECTION_THINKING_TOKENS,
+        "extra_body": {"reasoning_effort": "high", "reasoning_format": "hidden"},
+    }
+    groq = brain.fast_options("groq", 1800, "high")
+    assert groq["max_tokens"] == 1800 + brain.REFLECTION_THINKING_TOKENS
+    assert groq["extra_body"] == {"reasoning_effort": "high"}
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_demanding_question_uses_largest_model_with_high_reasoning(monkeypatch, stream):
+    provider, create = fake_provider(stream=stream)
+    monkeypatch.setattr(brain, "AsyncOpenAI", lambda **kwargs: provider)
+    prompt = "Vaut-il mieux embaucher un commis ou acheter un four mixte ?"
+
+    async def run():
+        kwargs = dict(keys={"groq_key": "fake-groq"})
+        if stream:
+            return [part async for part in brain.ask_sirius_stream(prompt, **kwargs)]
+        return await brain.ask_sirius(prompt, **kwargs)
+
+    asyncio.run(run())
+    payload = create.call_args_list[0].kwargs
+    assert "120b" in payload["model"]
+    assert payload["extra_body"] == {"reasoning_effort": "high"}
+    assert payload["max_tokens"] == 1800 + brain.REFLECTION_THINKING_TOKENS
+    assert payload["timeout"] == 45.0
+    assert "MODE RÉFLEXION" in payload["messages"][0]["content"]
+
+
 def test_partial_stream_failure_never_appends_another_model_answer(monkeypatch):
     class InterruptedStream:
         def __aiter__(self):
