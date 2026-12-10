@@ -37,7 +37,7 @@ import MobileNavigation from "@/MobileNavigation";
 import { WorkspaceClock, WorkspaceNavigation, WorkspaceSummary } from "@/components/WorkspaceRails";
 import { useAuth } from "@/AuthGate";
 import { useHaccpPrinterRelay } from "./HaccpPrinter";
-import { parseDlcLabelCommand, printVoiceDlcLabels, productReply } from "./haccpVoiceLabels";
+import { handleVoiceLabelCommand, mentionsLabel } from "./haccpVoiceLabels";
 import { useHaccpRelevePrintRelay } from "./haccpRelevePrinter";
 import useMailCache from "@/hooks/useMailCache";
 import { App as CapacitorApp } from "@capacitor/app";
@@ -4285,7 +4285,7 @@ function App() {
     });
   }, [booting, speakOut]);
 
-  const processCommand = useCallback((command, sessionReady = false) => {
+  const processCommand = useCallback((command, sessionReady = false, options = {}) => {
     if (!command) return;
     if (!sessionReady) {
       voiceSessionRef.current.stop();
@@ -4323,28 +4323,26 @@ function App() {
       void resolveIntent(previewReply);
       return;
     }
-    // Étiquettes DLC à la voix : « imprime deux étiquettes sauce tomate », sans passer par la page Cuisine.
+    // Étiquettes DLC à la voix : le routeur LLM reconnaît « il me faut deux étiquettes sauce tomate ».
     const pendingLabels = dlcLabelPendingRef.current;
     dlcLabelPendingRef.current = null;
-    const labelRequest = parseDlcLabelCommand(command)
-      || (pendingLabels && productReply(command).split(" ").length <= 5
-        && !/^(?:non|annule|laisse tomber|stop)\b/.test(closeCommand)
-        ? { count: pendingLabels.count, product: productReply(command) } : null);
-    if (labelRequest) {
+    if (!options.labelsRouted && (pendingLabels || mentionsLabel(command))) {
       releaseBulletinFocus(lastBulletinRef.current);
-      setText("Étiquette DLC en cours…");
+      setText("Étiquette DLC : analyse de la demande…");
       setStatus("thinking");
-      printVoiceDlcLabels(labelRequest)
+      handleVoiceLabelCommand(command, { pending: pendingLabels })
+        .catch((failure) => ({ message: `Étiquette non confirmée : ${failure.message}` }))
         .then((outcome) => {
+          if (voiceSessionRef.current.stopped) return;
+          if (!outcome) {
+            processCommandRef.current?.(command, true, { labelsRouted: true });
+            return;
+          }
           if (outcome.needsProduct) dlcLabelPendingRef.current = { count: outcome.count };
-          return outcome.message;
-        })
-        .catch((failure) => `Étiquette non confirmée : ${failure.message}`)
-        .then((message) => {
-          showOnDisplay({ type: "message", titre: "ÉTIQUETTES DLC", contenu: message });
-          setText(message);
+          showOnDisplay({ type: "message", titre: "ÉTIQUETTES DLC", contenu: outcome.message });
+          setText(outcome.message);
           setStatus("speaking");
-          speakOut(message);
+          speakOut(outcome.message);
         });
       return;
     }

@@ -1,5 +1,8 @@
 package fr.sirius_assistant.app;
 
+import java.io.IOException;
+import java.net.NoRouteToHostException;
+import java.net.SocketTimeoutException;
 import java.util.UUID;
 
 final class HaccpPrinterRules {
@@ -22,6 +25,22 @@ final class HaccpPrinterRules {
             throw new IllegalArgumentException("Imprimante : adresse privee LAN uniquement (10/8, 172.16/12, 192.168/16).");
         }
         return value;
+    }
+
+    static String portProbeFailure(String ip, IOException error) {
+        String detail = String.valueOf(error.getMessage());
+        if (error instanceof SocketTimeoutException) {
+            return "Brother hors ligne : " + ip + " ne repond pas sur le port 9100. Verifiez qu'elle est allumee, "
+                + "sur le meme Wi-Fi que le telephone, et qu'aucun VPN ni isolement Wi-Fi ne bloque le reseau local.";
+        }
+        if (detail.contains("ECONNREFUSED") || detail.toLowerCase().contains("refused")) {
+            return "Brother joignable mais port 9100 refuse : elle est occupee par un autre appareil "
+                + "ou l'impression reseau est desactivee. Reessayez dans quelques secondes.";
+        }
+        if (error instanceof NoRouteToHostException || detail.contains("EHOSTUNREACH") || detail.contains("ENETUNREACH")) {
+            return "Brother introuvable a l'adresse " + ip + " : verifiez son adresse IP et le Wi-Fi du telephone.";
+        }
+        return "Brother injoignable sur le port 9100 (" + error.getClass().getSimpleName() + ").";
     }
 
     static String jobId(String value) {

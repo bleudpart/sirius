@@ -20,7 +20,7 @@ from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from typing import List, Optional
+from typing import Annotated, List, Optional
 
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ConfigDict
@@ -1283,6 +1283,30 @@ async def diagram(req: DiagramRequest, request: Request):
     except Exception as e:
         logger.error(f"[DIAGRAM] Erreur: {e}")
         raise HTTPException(status_code=500, detail="ΣIRIUS n'a pas pu dessiner ce diagramme, réessayez.")
+
+
+class HaccpVoiceIntentRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+    noms: list[Annotated[str, Field(min_length=1, max_length=160)]] = Field(default_factory=list, max_length=300)
+    attente_produit: bool = False
+    keys: dict = Field(default_factory=dict)
+
+
+@api_router.post("/haccp/voice-intent")
+async def haccp_voice_intent(req: HaccpVoiceIntentRequest, request: Request):
+    """Commande vocale -> {action: PRINT_DLC|NONE, produit, quantite} rapprochée de la mise en place."""
+    from haccp_voice_intent import LabelIntentUnavailable, classify_label_request
+    await require_user(request, db)
+    bind_keys(req.keys)
+    if not _rate_ok(f"haccp-voice:{request.client.host if request.client else '?'}", limit=30):
+        raise HTTPException(status_code=429, detail="Trop de requêtes, patientez un instant.")
+    if cloud_link.should_relay_chat(req.keys):
+        return await cloud_link.relay_json("/api/haccp/voice-intent", req.model_dump())
+    try:
+        return await classify_label_request(req.text.strip(), req.noms, awaiting_product=req.attente_produit,
+                                            keys=req.keys)
+    except LabelIntentUnavailable as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
 
 # ---- Médiathèque : fichiers & médias (stockage disque local) ----
 from fastapi.responses import Response as RawResponse

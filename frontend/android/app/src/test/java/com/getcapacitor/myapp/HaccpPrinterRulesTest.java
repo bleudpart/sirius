@@ -24,6 +24,18 @@ public class HaccpPrinterRulesTest {
         }
     }
 
+    @Test public void explainsPrinterPortProbeFailures() {
+        String ip = "192.168.1.20";
+        assertTrue(HaccpPrinterRules.portProbeFailure(ip, new java.net.SocketTimeoutException("connect timed out"))
+            .startsWith("Brother hors ligne : 192.168.1.20"));
+        assertTrue(HaccpPrinterRules.portProbeFailure(ip,
+            new java.net.ConnectException("failed to connect to /192.168.1.20 (port 9100): connect failed: ECONNREFUSED"))
+            .contains("port 9100 refuse"));
+        assertTrue(HaccpPrinterRules.portProbeFailure(ip,
+            new java.net.ConnectException("connect failed: EHOSTUNREACH (No route to host)"))
+            .startsWith("Brother introuvable"));
+    }
+
     @Test public void requiresCanonicalJobUuid() {
         String id = "da892142-03f1-42ae-bd08-925340fca1db";
         assertEquals(id, HaccpPrinterRules.jobId(id));

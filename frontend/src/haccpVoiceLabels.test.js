@@ -1,4 +1,4 @@
-import { matchPreparation, parseDlcLabelCommand, printVoiceDlcLabels } from "./haccpVoiceLabels";
+import { handleVoiceLabelCommand, matchPreparation, parseDlcLabelCommand, printVoiceDlcLabels, routeVoiceLabel } from "./haccpVoiceLabels";
 
 const LIST = {
   version: 4, noms: ["Sauce tomate", "Sauce béchamel", "Riz cuit"], duree_heures: 72,
@@ -71,4 +71,46 @@ test("demande le produit quand il manque", async () => {
   const outcome = await printVoiceDlcLabels({ count: 3, product: "" });
   expect(outcome).toMatchObject({ needsProduct: true, count: 3 });
   expect(outcome.message).toMatch(/^Pour quel produit \?/);
+});
+
+function registry(posted) {
+  return jest.fn(async (url, options = {}) => {
+    if (String(url).includes("/haccp/preparations/liste")) return jsonResponse(LIST);
+    posted.push(JSON.parse(options.body));
+    return jsonResponse({ id: 40 + posted.length, dlc_secondaire: "2026-12-09T16:00:00Z" }, 201);
+  });
+}
+
+test("le routeur LLM déclenche l’impression quelle que soit la formulation", async () => {
+  const posted = [];
+  global.fetch = registry(posted);
+  const route = jest.fn(async () => ({ product: "Riz cuit", count: 2 }));
+  const print = jest.fn(async () => ({ status: "accepted" }));
+  const outcome = await handleVoiceLabelCommand("il me faut deux étiquettes pour le riz", { route, print });
+  expect(route).toHaveBeenCalledWith("il me faut deux étiquettes pour le riz", LIST.noms, false);
+  expect(posted.map((body) => body.nom_produit)).toEqual(["Riz cuit", "Riz cuit"]);
+  expect(outcome.message).toMatch(/^C’est parti : 2 étiquettes Riz cuit/);
+});
+
+test("rend la main à la conversation quand ce n’est pas une demande d’impression", async () => {
+  global.fetch = jest.fn(async () => jsonResponse(LIST));
+  const route = jest.fn(async () => null);
+  expect(await handleVoiceLabelCommand("quelle heure est-il", { route })).toBeNull();
+  expect(route).not.toHaveBeenCalled();
+  expect(await handleVoiceLabelCommand("c’est quoi une étiquette énergétique", { route })).toBeNull();
+});
+
+test("routeur indisponible : repli sur les formulations locales", async () => {
+  const posted = [];
+  global.fetch = registry(posted);
+  const route = jest.fn(async () => { throw new Error("503"); });
+  const print = jest.fn(async () => ({ status: "accepted" }));
+  const outcome = await handleVoiceLabelCommand("imprime une étiquette sauce tomate", { route, print });
+  expect(print).toHaveBeenCalledTimes(1);
+  expect(outcome.message).toMatch(/Sauce tomate/);
+});
+
+test("ignore un produit renvoyé par le LLM hors de la mise en place", async () => {
+  global.fetch = jest.fn(async () => jsonResponse({ action: "PRINT_DLC", produit: "Purée", quantite: 3 }));
+  expect(await routeVoiceLabel("trois étiquettes purée", LIST.noms)).toEqual({ product: "", count: 3 });
 });

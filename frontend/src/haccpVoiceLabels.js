@@ -1,6 +1,7 @@
-// Commande vocale « Sirius, imprime deux étiquettes sauce tomate » : crée la fiche de
-// préparation avec la règle validée de la mise en place, puis lance l'impression habituelle.
+// Commande vocale « Sirius, il me faut deux étiquettes sauce tomate » : le LLM rapide reconnaît la
+// demande et le produit de la mise en place, puis on crée la fiche et on lance l'impression habituelle.
 import { API_BASE_URL } from "./lib/api";
+import { loadApiKeys } from "./apiKeyStorage";
 import { checkHaccpResponse, haccpFetch } from "./haccpRequest";
 import { printHaccpLabel } from "./HaccpPrinter";
 
@@ -114,12 +115,8 @@ function ruleFor(list, name) {
 
 const plural = (count, word) => `${count} ${word}${count > 1 ? "s" : ""}`;
 
-// Retourne { message, needsProduct?, count } : message est prononcé par ΣIRIUS.
-export async function printVoiceDlcLabels({ count = 1, product = "" }, { print = printHaccpLabel } = {}) {
-  const total = Number.isSafeInteger(count) && count > 0 ? count : 1;
-  if (total > MAX_VOICE_LABELS) {
-    return { message: `Je limite à ${MAX_VOICE_LABELS} étiquettes par commande vocale. Redis un nombre plus petit.` };
-  }
+// Mise en place du restaurant actif : { restaurant, list, names } ou { message } si l'impression est impossible.
+export async function loadVoiceLabelContext() {
   const restaurant = await activeEstablishment();
   if (!restaurant) {
     return { message: "Ouvre une fois le module HACCP pour choisir le restaurant, puis redemande-moi l’étiquette." };
@@ -129,6 +126,58 @@ export async function printVoiceDlcLabels({ count = 1, product = "" }, { print =
   if (!names.length || !Number.isSafeInteger(list.version) || list.version < 1) {
     return { message: "Ta mise en place est vide. Ajoute d’abord tes préparations et leur durée dans HACCP, onglet Préparation : ensuite je pourrai imprimer à la voix." };
   }
+  return { restaurant, list, names };
+}
+
+// Simple porte d'entrée : seules les phrases qui parlent d'étiquette ou de DLC consultent le routeur LLM.
+export function mentionsLabel(text) {
+  return /\b(?:etiquettes?|dlc)\b/.test(normalizeLabelText(text));
+}
+
+export async function routeVoiceLabel(text, names, awaitingProduct = false) {
+  const decision = await readJson(`${API_BASE_URL}/haccp/voice-intent`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, noms: names, attente_produit: awaitingProduct, keys: loadApiKeys() }),
+  });
+  if (decision?.action !== "PRINT_DLC") return null;
+  return {
+    product: typeof decision.produit === "string" && names.includes(decision.produit) ? decision.produit : "",
+    count: Number.isSafeInteger(decision.quantite) ? decision.quantite : null,
+  };
+}
+
+// Retourne null si ce n'est pas une demande d'étiquette DLC (la conversation continue normalement),
+// sinon { message, needsProduct?, count } à prononcer.
+export async function handleVoiceLabelCommand(text, { pending = null, route = routeVoiceLabel, print = printHaccpLabel } = {}) {
+  if (!pending && !mentionsLabel(text)) return null;
+  let context = null;
+  let contextError = null;
+  try { context = await loadVoiceLabelContext(); } catch (failure) { contextError = failure; }
+  let request;
+  try {
+    request = await route(text, context?.names || [], Boolean(pending));
+  } catch (_) {
+    // Routeur indisponible (réseau, clé) : on garde la reconnaissance locale des formulations courantes.
+    request = parseDlcLabelCommand(text)
+      || (pending && productReply(text) && !/^(?:non|annule|laisse tomber|stop)\b/.test(normalizeLabelText(text))
+        ? { count: pending.count, product: productReply(text) } : null);
+  }
+  if (!request) return null;
+  if (contextError) throw contextError;
+  if (!context.names) return { message: `${context.message} Aucune étiquette n’a été imprimée.` };
+  const count = request.count || pending?.count || 1;
+  return printVoiceDlcLabels({ count, product: request.product }, { print, context });
+}
+
+// Retourne { message, needsProduct?, count } : message est prononcé par ΣIRIUS.
+export async function printVoiceDlcLabels({ count = 1, product = "" }, { print = printHaccpLabel, context = null } = {}) {
+  const total = Number.isSafeInteger(count) && count > 0 ? count : 1;
+  if (total > MAX_VOICE_LABELS) {
+    return { message: `Je limite à ${MAX_VOICE_LABELS} étiquettes par commande vocale. Redis un nombre plus petit.` };
+  }
+  const loaded = context || await loadVoiceLabelContext();
+  if (!loaded.names) return { message: loaded.message };
+  const { restaurant, list, names } = loaded;
   if (!product.trim()) {
     return { needsProduct: true, count: total, message: `Pour quel produit ? Par exemple ${names.slice(0, 3).join(", ")}.` };
   }
@@ -170,7 +219,7 @@ export async function printVoiceDlcLabels({ count = 1, product = "" }, { print =
       if (/^Configurez d.abord un poste d.impression/.test(failure.message)) {
         return { message: `${saved} Aucune imprimante n’est configurée : règle-la dans HACCP, Préparation, Imprimante.` };
       }
-      return { message: `${saved} ${failure.message} Vérifie le papier avant de relancer.` };
+      return { message: `${saved} ${failure.message} ${failure.noPrintStarted ? "Aucune étiquette n’est partie." : "Vérifie le papier avant de relancer."}` };
     }
   }
   return {

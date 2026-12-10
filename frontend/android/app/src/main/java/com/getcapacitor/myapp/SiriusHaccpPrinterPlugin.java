@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.net.ConnectivityManager;
+import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.util.Log;
@@ -29,6 +30,9 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -49,6 +53,8 @@ public class SiriusHaccpPrinterPlugin extends Plugin {
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
     private static final ScheduledExecutorService watchdog = Executors.newSingleThreadScheduledExecutor();
     private static final AtomicBoolean busy = new AtomicBoolean();
+    private static final int PRINTER_RAW_PORT = 9100;
+    private static final int PROBE_TIMEOUT_MS = 2500;
     private volatile boolean foreground;
     private SharedPreferences prefs;
     private static final Set<String> JOB_KEYS = new HashSet<>(Arrays.asList("id", "labelId", "product", "lot", "opened", "deadline", "operator"));
@@ -130,12 +136,24 @@ public class SiriusHaccpPrinterPlugin extends Plugin {
         if (!prefs.getBoolean("enabled", false)) throw new IllegalStateException("Configurez d'abord la Brother.");
         if (!networkGranted()) throw new IllegalStateException("Permission reseau local Android refusee.");
         ConnectivityManager network = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
-        NetworkCapabilities capabilities = network.getNetworkCapabilities(network.getActiveNetwork());
+        Network active = network.getActiveNetwork();
+        NetworkCapabilities capabilities = network.getNetworkCapabilities(active);
         if (capabilities == null || !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
                 || capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
             throw new IllegalStateException("Connectez ce telephone au Wi-Fi de l'imprimante (sans VPN).");
         }
-        return HaccpPrinterRules.privateIpv4(prefs.getString("ip", ""));
+        String ip = HaccpPrinterRules.privateIpv4(prefs.getString("ip", ""));
+        probePrinterPort(active, ip);
+        return ip;
+    }
+
+    // Test TCP rapide avant le SDK Brother (qui attend jusqu'a 20-45 s) : rien n'est encore envoye ni journalise.
+    private void probePrinterPort(Network active, String ip) {
+        try (Socket socket = active.getSocketFactory().createSocket()) {
+            socket.connect(new InetSocketAddress(ip, PRINTER_RAW_PORT), PROBE_TIMEOUT_MS);
+        } catch (IOException error) {
+            throw new IllegalStateException(HaccpPrinterRules.portProbeFailure(ip, error));
+        }
     }
 
     private void verifyPrinter(PrinterDriver driver) {
