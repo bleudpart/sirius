@@ -263,6 +263,50 @@ def activity_answer(report: HaccpActivity) -> str:
     return "\n".join(lines)
 
 
+def period_from_route(params: dict, today: date | None = None) -> tuple[date, date]:
+    """Période typée issue de HERMES (haccp.ACTIVITY), sans relire le texte."""
+    today = today if today is not None else datetime.now(PARIS).date()
+    period = params.get("period")
+    monday = today - timedelta(days=today.weekday())
+    first = today.replace(day=1)
+    try:
+        if period in {"today", "yesterday", "day_before"}:
+            start = end = today - timedelta(days={"today": 0, "yesterday": 1, "day_before": 2}[period])
+        elif period == "this_week":
+            start, end = monday, today
+        elif period == "last_week":
+            start, end = monday - timedelta(days=7), monday - timedelta(days=1)
+        elif period == "this_month":
+            start, end = first, today
+        elif period == "last_month":
+            end = first - timedelta(days=1)
+            start = end.replace(day=1)
+        elif period == "last_n_days":
+            count = params.get("days")
+            if not isinstance(count, int) or not 1 <= count <= MAX_REPORT_DAYS:
+                raise ValueError("Demande entre 1 et 366 jours pour ce bilan.")
+            start, end = today - timedelta(days=count - 1), today
+        elif period == "date":
+            start = end = date.fromisoformat(params["start"])
+        elif period == "range":
+            start, end = date.fromisoformat(params["start"]), date.fromisoformat(params["end"])
+        else:
+            raise ValueError(_PERIOD_HELP)
+    except (KeyError, TypeError) as error:
+        raise ValueError(_PERIOD_HELP) from error
+    validate_period(start, end)
+    return start, end
+
+
+async def answer_activity_route(params: dict, scope: str) -> dict:
+    try:
+        start, end = period_from_route(params)
+    except ValueError as error:
+        return {"answer": str(error), "state": "CLARIFICATION_REQUIRED"}
+    report = await load_activity(scope, start, end)
+    return {"answer": activity_answer(report), "state": "READ_ONLY", "haccp_activity": report.model_dump(mode="json")}
+
+
 async def answer_activity_question(text: str, scope: str) -> dict:
     try:
         start, end = activity_period(text)

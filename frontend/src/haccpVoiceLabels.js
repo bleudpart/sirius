@@ -197,6 +197,7 @@ export async function printVoiceDlcLabels({ count = 1, product = "" }, { print =
   const now = currentParisTime();
   let printed = 0;
   let dlc = "";
+  let lastPrint = null;
   for (let index = 0; index < total; index += 1) {
     const record = await readJson(`${API_BASE_URL}/haccp/preparations`, {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -211,18 +212,60 @@ export async function printVoiceDlcLabels({ count = 1, product = "" }, { print =
       throw new Error("Réponse de préparation invalide. Vérifie le registre avant toute impression.");
     }
     dlc = record.dlc_secondaire;
+    let job;
     try {
-      await print(record.id, "preparation");
-      printed += 1;
+      job = await print(record.id, "preparation");
     } catch (failure) {
+      lastPrint = { labelId: record.id, product: name, dlc, status: failure.noPrintStarted ? "not_started" : "uncertain" };
       const saved = `${plural(index + 1, "fiche")} enregistrée${index ? "s" : ""}, ${plural(printed, "étiquette")} envoyée${printed > 1 ? "s" : ""}.`;
       if (/^Configurez d.abord un poste d.impression/.test(failure.message)) {
-        return { message: `${saved} Aucune imprimante n’est configurée : règle-la dans HACCP, Préparation, Imprimante.` };
+        return { lastPrint, message: `${saved} Aucune imprimante n’est configurée : règle-la dans HACCP, Préparation, Imprimante.` };
       }
-      return { message: `${saved} ${failure.message} ${failure.noPrintStarted ? "Aucune étiquette n’est partie." : "Vérifie le papier avant de relancer."}` };
+      return { lastPrint, message: `${saved} ${failure.message} ${failure.noPrintStarted ? "Aucune étiquette n’est partie." : "Vérifie le papier avant de relancer."}` };
     }
+    const status = typeof job?.status === "string" ? job.status : "unknown";
+    lastPrint = { labelId: record.id, product: name, dlc, status };
+    if (!SENT_STATUSES.has(status)) {
+      return {
+        lastPrint,
+        message: `${plural(printed, "étiquette")} confirmée${printed > 1 ? "s" : ""}. Impression de ${name} incertaine : vérifie le papier ; je ne relance rien automatiquement.`,
+      };
+    }
+    printed += 1;
   }
   return {
+    lastPrint,
     message: `C’est parti : ${plural(printed, "étiquette")} ${name}, DLC ${spokenDlc(dlc)}. Vérifie la sortie papier.`,
+  };
+}
+
+// Statuts d'un job : "accepted" est confirmé par l'imprimante ; "pending"/"claimed" sont en file d'attente.
+const SENT_STATUSES = new Set(["accepted", "pending", "claimed"]);
+
+// Route HERMES haccp.PRINT_DLC : paramètres déjà typés, aucune nouvelle analyse de la phrase.
+export async function printRoutedDlc({ produit = "", quantite = null } = {}, { pending = null, print = printHaccpLabel, context = null } = {}) {
+  if (quantite !== null && quantite !== undefined && (!Number.isSafeInteger(quantite) || quantite < 1 || quantite > MAX_VOICE_LABELS)) {
+    return { message: `Je ne peux imprimer qu’entre 1 et ${MAX_VOICE_LABELS} étiquettes par commande vocale. Aucune étiquette n’a été imprimée.` };
+  }
+  const count = quantite || pending?.count || 1;
+  return printVoiceDlcLabels({ count, product: typeof produit === "string" ? produit : "" }, { print, context });
+}
+
+// Réflexe « réimprime » : jamais de relance automatique. Le serveur n'accepte qu'une impression par fiche,
+// et créer une nouvelle fiche décalerait la DLC ; on indique donc l'état réel de la dernière étiquette.
+export function reprintDecision(lastPrint) {
+  if (!lastPrint) {
+    return { status: "cancelled", message: "Je n’ai aucune étiquette récente à réimprimer dans cette session. Aucune impression lancée." };
+  }
+  const subject = `La dernière étiquette ${lastPrint.product}${lastPrint.dlc ? `, DLC ${spokenDlc(lastPrint.dlc)}` : ""}`;
+  if (lastPrint.status === "not_started") {
+    return { status: "cancelled", message: `${subject} n’est jamais partie. Corrige l’imprimante puis redemande l’étiquette ; je ne relance rien seul.` };
+  }
+  if (lastPrint.status !== "accepted") {
+    return { status: "cancelled", message: `${subject} a un statut incertain. Vérifie d’abord la sortie papier : je ne relance pas une impression à l’aveugle.` };
+  }
+  return {
+    status: "cancelled",
+    message: `${subject} est confirmée par l’imprimante. Une copie à l’identique n’est pas encore possible à la voix, et une nouvelle fiche changerait la DLC : aucune impression lancée.`,
   };
 }

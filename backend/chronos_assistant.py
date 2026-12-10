@@ -217,24 +217,101 @@ async def handle_chronos_chat(req, user, db, history, store=None):
             except (ValidationError, ValueError, KeyError, TypeError) as exc:
                 logger.warning("CHRONOS invalid tool arguments (%s)", type(exc).__name__)
                 return {"answer": "CHRONOS — demande incomplète ou horaire invalide. Précisez la date, l'heure, la durée et le rendez-vous concerné. Aucune modification effectuée."}
-            conflicts = [] if name == "chronos_delete" else store.preview_conflicts(
-                uid, {key: value for key, value in arguments.items() if key not in ("event_id", "revision")},
-                exclude_id=arguments.get("event_id"),
-            )
-            token = secrets.token_hex(6)
-            await db.chronos_actions.delete_many({"user_id": uid, "session": session})
-            await db.chronos_actions.insert_one({
-                "user_id": uid, "session": session, "token": token, "state": "pending",
-                "tool": name, "arguments": arguments, "summary": summary,
-                "conflicts": [{"id": item["id"], "revision": item["revision"]} for item in conflicts],
-                "expires_at": (now + timedelta(minutes=5)).isoformat(),
-            })
-            verb = {"chronos_create": "Créer", "chronos_update": "Modifier", "chronos_delete": "Supprimer"}[name]
-            warning = ""
-            if conflicts:
-                warning = "\nAttention, chevauchement : " + "; ".join(_stamp(item) for item in conflicts)
-            return {"state": "WAITING_CONFIRMATION", "pending_token": token, "answer": f"CHRONOS — proposition : {verb} {summary}.{warning}\n"
-                    f"Pour valider (chevauchements signalés acceptés), répondez « oui, je confirme ». "
-                    f"Pour refuser : « non ». Vous pouvez aussi écrire « confirme agenda {token} » "
-                    f"ou « annule agenda {token} ». Valable cinq minutes. Rien n'est encore modifié."}
+            return await _stage(db, store, uid, session, now, name, arguments, summary)
     return {"answer": "CHRONOS — demande trop complexe. Précisez une journée et un seul rendez-vous. Agenda inchangé."}
+
+
+async def _stage(db, store, uid, session, now, name, arguments, summary):
+    """Met une modification en attente : rien n'est écrit sans « confirme agenda <jeton> »."""
+    conflicts = [] if name == "chronos_delete" else store.preview_conflicts(
+        uid, {key: value for key, value in arguments.items() if key not in ("event_id", "revision")},
+        exclude_id=arguments.get("event_id"),
+    )
+    token = secrets.token_hex(6)
+    await db.chronos_actions.delete_many({"user_id": uid, "session": session})
+    await db.chronos_actions.insert_one({
+        "user_id": uid, "session": session, "token": token, "state": "pending",
+        "tool": name, "arguments": arguments, "summary": summary,
+        "conflicts": [{"id": item["id"], "revision": item["revision"]} for item in conflicts],
+        "expires_at": (now + timedelta(minutes=5)).isoformat(),
+    })
+    verb = {"chronos_create": "Créer", "chronos_update": "Modifier", "chronos_delete": "Supprimer"}[name]
+    warning = ""
+    if conflicts:
+        warning = "\nAttention, chevauchement : " + "; ".join(_stamp(item) for item in conflicts)
+    return {"state": "WAITING_CONFIRMATION", "pending_token": token, "answer": f"CHRONOS — proposition : {verb} {summary}.{warning}\n"
+            f"Pour valider (chevauchements signalés acceptés), répondez « oui, je confirme ». "
+            f"Pour refuser : « non ». Vous pouvez aussi écrire « confirme agenda {token} » "
+            f"ou « annule agenda {token} ». Valable cinq minutes. Rien n'est encore modifié."}
+
+
+def _fold(value):
+    import unicodedata
+    return " ".join(unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode().lower().split())
+
+
+_INCOMPLETE = ("CHRONOS — demande incomplète ou horaire invalide. Précisez la date, l'heure, la durée "
+               "et le rendez-vous concerné. Aucune modification effectuée.")
+
+
+async def handle_chronos_route(route, req, user, db, store=None):
+    """Exécute une route HERMES agenda.LIST/CREATE/UPDATE/DELETE sans réinterpréter le texte.
+
+    Les écritures restent des propositions à confirmer (jeton, cinq minutes, conflits relus).
+    Une cible ambiguë ou absente provoque une question, jamais un choix arbitraire.
+    """
+    from chronos_store import ChronosStore
+    from routes.chronos import EventIn
+
+    store = store or ChronosStore()
+    uid = user["user_id"]
+    session = req.session_id or "default"
+    now = datetime.now(timezone.utc)
+    action, params = route["action"], route.get("params") or {}
+    zone_name = (req.environment or {}).get("timezone") or "Europe/Paris"
+    try:
+        zone = ZoneInfo(zone_name)
+    except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:
+        raise HTTPException(422, "CHRONOS : fuseau horaire invalide.") from exc
+    await db.chronos_actions.delete_many({"user_id": uid, "expires_at": {"$lte": now.isoformat()}})
+    if action == "LIST":
+        return {"answer": _day_text(store.list_events(uid, date.fromisoformat(params["date"]), zone_name))}
+    if action == "CREATE":
+        if not params.get("end"):
+            return {"answer": "CHRONOS — précisez l'heure de fin ou la durée du rendez-vous. Aucune modification effectuée."}
+        try:
+            event = EventIn.model_validate({"title": params["title"], "start": params["start"], "end": params["end"],
+                                            "timezone": zone_name, "notes": params.get("notes") or ""})
+        except ValidationError:
+            return {"answer": _INCOMPLETE}
+        arguments = event.model_dump(mode="json", exclude={"allow_conflicts"})
+        summary = _stamp(arguments) + "\nNotes : " + (arguments["notes"] or "(aucune)")
+        return await _stage(db, store, uid, session, now, "chronos_create", arguments, summary)
+    if action in {"UPDATE", "DELETE"}:
+        day = store.list_events(uid, date.fromisoformat(params["date"]), zone_name)
+        wanted = _fold(params["target"])
+        matches = [event for event in day["events"] if _fold(event["title"]) == wanted] or [
+            event for event in day["events"] if wanted and wanted in _fold(event["title"])]
+        if not matches:
+            return {"answer": _day_text(day) + f"\nAucun rendez-vous ne correspond à « {params['target']} ». Aucune modification effectuée."}
+        if len(matches) > 1:
+            return {"answer": _day_text(day) + "\nPlusieurs rendez-vous correspondent : précisez lequel. Aucune modification effectuée."}
+        target = matches[0]
+        if action == "DELETE":
+            arguments = {"event_id": target["id"], "revision": target["revision"]}
+            return await _stage(db, store, uid, session, now, "chronos_delete", arguments, _stamp(target))
+        start = params.get("start") or target["start"]
+        end = params.get("end")
+        if not end:
+            duration = datetime.fromisoformat(target["end"]) - datetime.fromisoformat(target["start"])
+            end = (datetime.fromisoformat(start) + duration).isoformat()
+        try:
+            event = EventIn.model_validate({"title": params.get("title") or target["title"], "start": start, "end": end,
+                                            "timezone": target.get("timezone") or zone_name, "notes": target.get("notes") or ""})
+        except ValidationError:
+            return {"answer": _INCOMPLETE}
+        arguments = {**event.model_dump(mode="json", exclude={"allow_conflicts"}),
+                     "event_id": target["id"], "revision": target["revision"]}
+        summary = _stamp(target) + " → " + _stamp(arguments) + "\nNotes : " + (arguments["notes"] or "(aucune)")
+        return await _stage(db, store, uid, session, now, "chronos_update", arguments, summary)
+    return None

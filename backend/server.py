@@ -20,10 +20,10 @@ from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from typing import Annotated, List, Optional
+from typing import Annotated, List, Literal, Optional
 
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 
 from fastapi import FastAPI, APIRouter, HTTPException, UploadFile, File, Request, Depends, Header, status
 from fastapi.staticfiles import StaticFiles
@@ -43,8 +43,9 @@ DATA_DIR = data_dir()
 if DATA_DIR != ROOT_DIR:
     load_dotenv(DATA_DIR / ".env", override=True)
 
-from haccp_activity import activity_question, answer_activity_question, is_haccp_activity_request
-from haccp_closing import answer_closing_question, is_haccp_closing_request
+from haccp_activity import activity_question, answer_activity_question, answer_activity_route, is_haccp_activity_request
+from haccp_closing import answer_closing_question, answer_closing_route, is_haccp_closing_request
+from command_router import InvalidRoute, RouterUnavailable, route_command, validate_route
 from sirius_brain import (
     ask_sirius,
     parse_intent,
@@ -468,6 +469,18 @@ class ChatRequest(BaseModel):
     ia_mode: str = "jarvis"
     mood: dict = {}
     environment: dict = {}
+    route: dict | None = None
+    command_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
+
+    @field_validator("route")
+    @classmethod
+    def _valid_route(cls, value):
+        if value is None:
+            return None
+        try:
+            return validate_route(value)
+        except InvalidRoute as exc:
+            raise ValueError(f"route invalide : {exc}") from exc
 
 # Limitation de débit simple (anti-abus des clés serveur)
 _RATE: dict[str, deque[float]] = {}
@@ -490,6 +503,9 @@ def _rate_ok(ip: str, limit: int = 30, window: int = 60) -> bool:
 class IntentRequest(BaseModel):
     text: str
     keys: dict = Field(default_factory=dict)
+    protocol: Literal[2] | None = None
+    command_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
+    context: dict = Field(default_factory=dict)
 
 
 _BRAIN1_CREDENTIAL_FINGERPRINT_SECRET = secrets.token_bytes(32)
@@ -531,7 +547,44 @@ async def ui_intent(req: IntentRequest, request: Request):
     return await tri_cortex.hermes.handle(scope, "intent", key, lambda: _intent_reply(req, user))
 
 
+@api_router.post("/commands/route")
+async def route_voice_command(req: IntentRequest, request: Request):
+    """Routeur HERMES unique : texte nettoyé → { module, action, params } validé, journalisé par command_id."""
+    user = await require_user(request, db)
+    bind_keys(req.keys)
+    ip = request.client.host if request.client else "?"
+    if not _rate_ok(ip, limit=60, window=60):
+        raise HTTPException(429, "Trop de commandes : secours hors ligne.")
+    return await _routed_intent_reply(req.model_copy(update={"protocol": 2}), user)
+
+
+async def _routed_intent_reply(req: IntentRequest, user: dict):
+    """Protocole 2 : une seule route { module, action, params } validée contre le catalogue HERMES."""
+    started = time.perf_counter()
+    if cloud_link.should_relay_chat(req.keys):
+        return await cloud_link.relay_json("/api/commands/route", req.model_dump())
+    if owner_allowed(user) and not (personal_key("groq", req.keys) or personal_key("cerebras", req.keys)):
+        await usage_quota.consume(db, user, "chat")
+    try:
+        route = await route_command(req.text, keys=req.keys, context=req.context)
+    except RouterUnavailable as exc:
+        if req.command_id:
+            await command_log.record(user["user_id"], {
+                "command_id": req.command_id, "status": "failed", "text": req.text,
+                "source": "hermes", "detail": "routeur indisponible"})
+        raise HTTPException(503, "Routeur HERMES indisponible : secours hors ligne.") from exc
+    elapsed = round((time.perf_counter() - started) * 1000)
+    if req.command_id:
+        await command_log.record(user["user_id"], {
+            "command_id": req.command_id, "status": "routed", "text": req.text,
+            "route": route, "source": "hermes"})
+    return {"protocol": 2, "command_id": req.command_id, "route": route,
+            "routing_source": "hermes", "routing_ms": elapsed}
+
+
 async def _intent_reply(req: IntentRequest, user: dict):
+    if req.protocol == 2:
+        return await _routed_intent_reply(req, user)
     if is_haccp_closing_request(req.text) or is_haccp_activity_request(req.text):
         return {"action": "general", "query": req.text.strip()}
     if cloud_link.should_relay_chat(req.keys):
@@ -550,7 +603,9 @@ class ResetRequest(BaseModel):
     session_id: str = "default"
 
 from work_conversation import WorkConversation
+from command_log import CommandLog, make_command_log_router
 
+command_log = CommandLog(db)
 work_conversation = WorkConversation(db)
 from finance_workspace import FinanceWorkspace, make_finance_router
 from finance_conversation import FinanceConversation
@@ -603,8 +658,33 @@ operational_work = OperationalWork(db, action_runs, work_conversation)
 operational_work.register()
 
 
+_OPERATIONAL_ACTIONS = {"REMINDER", "RESULTS", "FOLLOWUP", "FOLLOWUP_AT", "RUN", "RUN_CONFIRM"}
+
+
+async def _routed_service_result(req, user, request):
+    """Route HERMES déjà validée : un seul service, aucune relecture du texte brut."""
+    route = req.route
+    module, action, params = route["module"], route["action"], route.get("params") or {}
+    if module == "haccp" and action == "ACTIVITY":
+        return await answer_activity_route(params, await _haccp_labels_scope(request))
+    if module == "haccp" and action == "CLOSING":
+        return await answer_closing_route(params, await _haccp_labels_scope(request))
+    if module == "finance":
+        return await finance_conversation.execute(route, user, req.environment)
+    if module == "work" and action in _OPERATIONAL_ACTIONS:
+        return await operational_work.execute(route, user, req.environment)
+    if module == "work":
+        return await work_conversation.execute({**route, "pending_only": False}, req, user, request)
+    if module == "assistant" and action == "CHAT":
+        # Une question stratégique reste une question : l'analyse ZEUS répond, sinon conversation libre.
+        return await repondre_analyse(req, user, db, cerveau_analytique)
+    return None
+
+
 async def _work_chat_response(req, user, request, session_id, history):
-    if is_haccp_closing_request(req.text):
+    if req.route is not None:
+        result = await _routed_service_result(req, user, request)
+    elif is_haccp_closing_request(req.text):
         result = await answer_closing_question(req.text, await _haccp_labels_scope(request))
     else:
         label_question = activity_question(req.text, history)
@@ -612,11 +692,11 @@ async def _work_chat_response(req, user, request, session_id, history):
             result = await answer_activity_question(label_question, await _haccp_labels_scope(request))
         else:
             result = await repondre_analyse(req, user, db, cerveau_analytique)
-    if result is None:
+    if result is None and req.route is None:
         result = await operational_work.handle(req, user)
-    if result is None:
+    if result is None and req.route is None:
         result = await finance_conversation.handle(req, user)
-    if result is None:
+    if result is None and req.route is None:
         result = await work_conversation.handle(req, user, request)
     if result is None:
         return None
@@ -638,10 +718,16 @@ async def _work_chat_response(req, user, request, session_id, history):
 
 
 async def _chronos_chat_response(req, user, session_id, history):
-    from chronos_assistant import handle_chronos_chat
+    from chronos_assistant import CONFIRM, handle_chronos_chat, handle_chronos_route
     import sqlite3
+    route = req.route
     try:
-        result = await handle_chronos_chat(req, user, db, history)
+        if route is not None and not CONFIRM.fullmatch(req.text.strip()):
+            # Route HERMES : seul agenda.LIST/CREATE/UPDATE/DELETE touche CHRONOS ; le reste ne relit pas le texte.
+            result = (await handle_chronos_route(route, req, user, db)
+                      if route["module"] == "agenda" and route["action"] in {"LIST", "CREATE", "UPDATE", "DELETE"} else None)
+        else:
+            result = await handle_chronos_chat(req, user, db, history)
     except sqlite3.Error as exc:
         logger.error("CHRONOS : stockage indisponible (%s)", type(exc).__name__)
         raise HTTPException(503, "CHRONOS : stockage indisponible. Relisez l'agenda avant de réessayer.") from exc
@@ -679,6 +765,16 @@ async def chat(req: ChatRequest, request: Request):
     return await tri_cortex.iris.handle(scope, "dialogue", key, lambda: _chat_reply(req, request, user))
 
 
+def _autonomous_action(req, texte):
+    """Route HERMES : seule creative.VIDEO déclenche le pipeline vidéo ; sinon détection historique."""
+    if req.route is None:
+        return detect_autonomous_action(texte)
+    if req.route["module"] == "creative" and req.route["action"] == "VIDEO":
+        return detect_autonomous_action(req.route["params"]["prompt"]) or {
+            **(detect_autonomous_action("génère une vidéo") or {}), "prompt": req.route["params"]["prompt"]}
+    return None
+
+
 async def _chat_reply(req: ChatRequest, request: Request, user: dict):
     uid = user["user_id"]
     texte = (req.text or "").strip()
@@ -694,7 +790,7 @@ async def _chat_reply(req: ChatRequest, request: Request, user: dict):
     await _with_themis_context(req, uid, history)
     if cloud_link.should_relay_chat(req.keys):
         return await cloud_link.relay_json("/api/chat", req.model_dump())
-    autonomous_action = detect_autonomous_action(texte)
+    autonomous_action = _autonomous_action(req, texte)
     if not autonomous_action and not (personal_key("k3", req.keys) or personal_key("cerebras", req.keys)):
         require_personal("groq", req.keys)
     if not autonomous_action and not (personal_key("groq", req.keys) or personal_key("k3", req.keys) or personal_key("cerebras", req.keys)):
@@ -867,7 +963,7 @@ async def _chat_stream_reply(req: ChatRequest, request: Request, user: dict):
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
-    autonomous_action = detect_autonomous_action(texte)
+    autonomous_action = _autonomous_action(req, texte)
     if not autonomous_action and not (personal_key("k3", req.keys) or personal_key("cerebras", req.keys)):
         require_personal("groq", req.keys)
     if not autonomous_action and not (personal_key("groq", req.keys) or personal_key("k3", req.keys) or personal_key("cerebras", req.keys)):
@@ -2695,6 +2791,7 @@ api_router.include_router(make_action_router(action_runs, require_user))
 api_router.include_router(make_initiative_router(action_initiatives, require_user))
 api_router.include_router(make_autonomy_router(bounded_autonomy, require_user))
 api_router.include_router(make_operational_router(operational_work, require_user))
+api_router.include_router(make_command_log_router(command_log, db, require_user))
 api_router.include_router(make_phone_router(phone_voice, require_user))
 api_router.include_router(make_meeting_router(meeting_integrations, require_user))
 api_router.include_router(make_zapier_router(zapier_integrations, require_user))

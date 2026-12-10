@@ -8,6 +8,7 @@ export const ASSISTANT_TIMEOUTS = Object.freeze({
   stream: 90000,
   conversation: 60000,
   intent: 12000,
+  route: 8000,
   transcription: 30000,
   news: 12000,
 });
@@ -53,6 +54,16 @@ export function requestAssistantIntent(command, { signal }) {
   return withBackendResponse("/intent", jsonPost(JSON.stringify({ text: command, keys: loadApiKeys() })), readJson, {
     signal, timeoutMs: ASSISTANT_TIMEOUTS.intent,
   });
+}
+
+// Routeur HERMES (protocole 2) : renvoie { ok, status, data: { route, command_id } } ; data vaut null en cas de refus.
+export function requestCommandRoute(text, { commandId, context = {}, signal }) {
+  const body = JSON.stringify({ text, keys: loadApiKeys(), protocol: 2, command_id: commandId, context });
+  return withBackendResponse("/commands/route", jsonPost(body), async (response) => ({
+    ok: response.ok,
+    status: response.status,
+    data: response.ok ? await response.json().catch(() => null) : null,
+  }), { signal, timeoutMs: ASSISTANT_TIMEOUTS.route });
 }
 
 export function requestTranscription(form, { signal, vocabulary = [] }) {

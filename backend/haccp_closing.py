@@ -414,6 +414,28 @@ def closing_answer(report: ClosingReport) -> str:
     return "\n".join(lines)
 
 
+def closing_day_from_route(params: dict, today: date | None = None) -> date:
+    today = today or datetime.now(PARIS).date()
+    day = params.get("day")
+    if day == "today":
+        return today
+    if day == "yesterday":
+        return today - timedelta(days=1)
+    if day == "date" and isinstance(params.get("date"), str):
+        return date.fromisoformat(params["date"])
+    raise ValueError("Le bilan de clôture est quotidien. Précise une seule date : aujourd'hui, hier ou JJ/MM/AAAA.")
+
+
+async def answer_closing_route(params: dict, scope: str) -> dict:
+    try:
+        day = closing_day_from_route(params)
+    except ValueError as error:
+        return {"answer": str(error), "state": "CLARIFICATION_REQUIRED"}
+    report = await load_closing_report(scope, day)
+    return {"answer": closing_answer(report), "state": "READ_ONLY",
+            "haccp_closing_report": report.model_dump(mode="json")}
+
+
 async def answer_closing_question(text: str, scope: str) -> dict:
     try:
         day = closing_report_day(text)

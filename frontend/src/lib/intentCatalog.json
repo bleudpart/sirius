@@ -1,0 +1,227 @@
+{
+  "version": 2,
+  "modules": {
+    "ui": {
+      "description": "Fenêtres et modules du HUD",
+      "actions": {
+        "OPEN_MODULE": {"description": "Ouvrir un module ou un panneau nommé (HACCP, ATLAS, agenda, réglages...)", "params": {"module": {"type": "string", "required": true, "maxLength": 60}}},
+        "CLOSE_MODULE": {"description": "Fermer un module nommé ; sans module : la fenêtre au premier plan", "params": {"module": {"type": "string", "maxLength": 60}}},
+        "MINIMIZE_MODULE": {"description": "Réduire un module nommé", "params": {"module": {"type": "string", "required": true, "maxLength": 60}}},
+        "MINIMIZE_ALL": {"description": "Réduire toutes les fenêtres", "params": {}},
+        "OPEN_CASCADE": {"description": "Ouvrir plusieurs modules en cascade, filtre facultatif", "params": {"filter": {"type": "string", "maxLength": 60}}},
+        "OPEN_SETTINGS": {"description": "Ouvrir les réglages / la configuration de ΣIRIUS", "params": {}},
+        "READ_DISPLAY": {"description": "Lire à voix haute le contenu affiché dans le Display", "params": {}},
+        "READ_PANEL": {"description": "Lire à voix haute le panneau ouvert", "params": {"target": {"type": "string", "maxLength": 60}}},
+        "GALLERY_BACK": {"description": "Revenir en arrière dans la galerie", "params": {}},
+        "GALLERY_FOLDER": {"description": "Ouvrir un dossier de la galerie", "params": {"folder": {"type": "string", "required": true, "maxLength": 80}}}
+      }
+    },
+    "system": {
+      "description": "Modes et diagnostics de ΣIRIUS",
+      "actions": {
+        "SET_MODE": {"description": "Changer le mode de fonctionnement", "params": {"mode": {"type": "enum", "enum": ["safe", "frugal", "normal"], "required": true}}},
+        "DIAGNOSTIC": {"description": "Lancer un diagnostic système", "params": {}},
+        "STARTUP_DIAGNOSTIC": {"description": "Rejouer le diagnostic de démarrage", "params": {}},
+        "VISION": {"description": "Analyser l'écran ou la caméra ; auto=true pour la surveillance continue", "params": {"auto": {"type": "boolean"}}}
+      }
+    },
+    "voice": {
+      "description": "Voix de ΣIRIUS",
+      "actions": {
+        "STOP_SPEAKING": {"description": "Se taire, arrêter de parler", "params": {}}
+      }
+    },
+    "ambiance": {
+      "description": "Ambiance sonore de fond",
+      "actions": {
+        "STOP": {"description": "Couper l'ambiance", "params": {}},
+        "PLAY": {"description": "Lancer l'ambiance", "params": {}},
+        "TRACK": {"description": "Choisir une piste d'ambiance", "params": {"track": {"type": "enum", "enum": ["gregorien", "epique"], "required": true}}},
+        "VOLUME": {"description": "Régler le volume d'ambiance : pourcentage ou direction", "params": {"percent": {"type": "integer", "min": 0, "max": 100}, "direction": {"type": "enum", "enum": ["up", "down", "max"]}}}
+      }
+    },
+    "media": {
+      "description": "Musique et plateformes",
+      "actions": {
+        "SPOTIFY_OPEN": {"description": "Ouvrir Spotify", "params": {}},
+        "SPOTIFY_CLOSE": {"description": "Fermer Spotify", "params": {}},
+        "NOW_PLAYING": {"description": "Quel titre est en cours de lecture", "params": {}},
+        "PLAY_MUSIC": {"description": "Jouer une musique, un artiste ou un titre", "params": {"query": {"type": "string", "required": true, "maxLength": 160}, "provider": {"type": "enum", "enum": ["spotify", "youtube", "deezer", "local"]}}},
+        "MUSIC_CHOICE": {"description": "Choisir la source musicale proposée", "params": {"provider": {"type": "enum", "enum": ["spotify", "youtube", "deezer", "local"], "required": true}}},
+        "PLATFORM": {"description": "Ouvrir une plateforme sociale ou vidéo, recherche facultative", "params": {"platform": {"type": "enum", "enum": ["youtube", "tiktok", "instagram", "facebook", "whatsapp"], "required": true}, "query": {"type": "string", "maxLength": 160}}}
+      }
+    },
+    "info": {
+      "description": "Actualités, météo et connaissances",
+      "actions": {
+        "NEWS_BULLETIN": {"description": "Bulletin d'actualités lu à voix haute", "params": {"scope": {"type": "enum", "enum": ["france", "monde", "local", "all"]}}},
+        "NEWS": {"description": "Actualités sur un sujet précis", "params": {"topic": {"type": "string", "maxLength": 120}}},
+        "NEWS_PANEL": {"description": "Ouvrir le panneau d'actualités", "params": {}},
+        "TECH_BULLETIN": {"description": "Bulletin d'actualités technologiques", "params": {}},
+        "WEATHER": {"description": "Météo, ville facultative", "params": {"city": {"type": "string", "maxLength": 80}}},
+        "COUNTRY": {"description": "Fiche d'un pays", "params": {"country": {"type": "string", "required": true, "maxLength": 80}, "aspect": {"type": "enum", "enum": ["capitale", "population"]}}},
+        "DOCUMENTARY": {"description": "Documentaire sur un sujet", "params": {"subject": {"type": "string", "required": true, "maxLength": 160}}},
+        "WORK_BRIEFING": {"description": "Briefing de travail du jour ; resume=true pour reprendre la lecture", "params": {"resume": {"type": "boolean"}}}
+      }
+    },
+    "maps": {
+      "description": "Cartographie et itinéraires",
+      "actions": {
+        "OPEN": {"description": "Ouvrir la carte", "params": {}},
+        "SHOW_PLACE": {"description": "Montrer un lieu sur la carte", "params": {"place": {"type": "string", "required": true, "maxLength": 160}}},
+        "NAVIGATE": {"description": "Guider vers une destination", "params": {"to": {"type": "string", "required": true, "maxLength": 160}}},
+        "ROUTE": {"description": "Itinéraire d'un point à un autre", "params": {"from": {"type": "string", "required": true, "maxLength": 160}, "to": {"type": "string", "required": true, "maxLength": 160}}},
+        "LOCATE": {"description": "Trouver un commerce ou service proche", "params": {"query": {"type": "string", "required": true, "maxLength": 160}}}
+      }
+    },
+    "web": {
+      "description": "Recherche web",
+      "actions": {
+        "SEARCH_AGENT": {"description": "Recherche web approfondie par l'agent", "params": {"query": {"type": "string", "required": true, "maxLength": 240}}},
+        "OPEN_URL": {"description": "Ouvrir un site web", "params": {"url": {"type": "string", "required": true, "maxLength": 240}}},
+        "UNIFIED_SEARCH": {"description": "Rechercher dans les dossiers, fichiers et mémoires de ΣIRIUS", "params": {"query": {"type": "string", "required": true, "maxLength": 160}}}
+      }
+    },
+    "osint": {
+      "description": "Enquêtes en sources ouvertes",
+      "actions": {
+        "INVESTIGATE": {"description": "Enquête OSINT sur une cible", "params": {"target": {"type": "string", "required": true, "maxLength": 160}}},
+        "DOMAIN": {"description": "Analyse d'un nom de domaine", "params": {"domain": {"type": "string", "maxLength": 160}}}
+      }
+    },
+    "creative": {
+      "description": "Créations visuelles",
+      "actions": {
+        "IMAGE": {"description": "Générer une image", "params": {"prompt": {"type": "string", "required": true, "maxLength": 400}}},
+        "IMAGE_EDIT": {"description": "Modifier la dernière image", "params": {"prompt": {"type": "string", "required": true, "maxLength": 400}}},
+        "VIDEO": {"description": "Générer une vidéo", "params": {"prompt": {"type": "string", "required": true, "maxLength": 400}}},
+        "PLANS": {"description": "Plans de bâtiment", "params": {"mode": {"type": "enum", "enum": ["structure", "interieur"], "required": true}, "subject": {"type": "string", "maxLength": 200}}},
+        "ARCHITECT": {"description": "Studio d'architecture", "params": {"subject": {"type": "string", "maxLength": 200}}}
+      }
+    },
+    "archives": {
+      "description": "Archives et galerie de créations",
+      "actions": {
+        "GALLERY": {"description": "Ouvrir la galerie des créations", "params": {}},
+        "SEARCH": {"description": "Rechercher une création archivée", "params": {"query": {"type": "string", "required": true, "maxLength": 160}, "kind": {"type": "enum", "enum": ["image", "video", "plan"]}}},
+        "DELETE": {"description": "Supprimer une création archivée (confirmation demandée)", "params": {"query": {"type": "string", "required": true, "maxLength": 160}, "kind": {"type": "enum", "enum": ["image", "video", "plan"]}}, "confirm": true},
+        "RENAME": {"description": "Renommer une création archivée", "params": {"target": {"type": "string", "required": true, "maxLength": 160}, "name": {"type": "string", "required": true, "maxLength": 120}}}
+      }
+    },
+    "memory": {
+      "description": "Mémoire personnelle de ΣIRIUS",
+      "actions": {
+        "REMEMBER": {"description": "Retenir un fait", "params": {"fact": {"type": "string", "maxLength": 400}}},
+        "RECALL": {"description": "Dire ce que ΣIRIUS sait de l'utilisateur", "params": {}},
+        "FORGET_ALL": {"description": "Tout oublier (confirmation demandée)", "params": {}, "confirm": true}
+      }
+    },
+    "mail": {
+      "description": "Courrier Gmail / Outlook",
+      "actions": {
+        "BRIEFING": {"description": "Résumé des mails importants", "params": {}},
+        "OPEN": {"description": "Ouvrir la messagerie", "params": {"provider": {"type": "enum", "enum": ["outlook", "gmail"], "required": true}}},
+        "READ_ALOUD": {"description": "Lire les derniers mails à voix haute", "params": {"provider": {"type": "enum", "enum": ["outlook", "gmail"], "required": true}}},
+        "SHOW_INBOX": {"description": "Afficher la boîte de réception", "params": {"provider": {"type": "enum", "enum": ["outlook", "gmail"], "required": true}}},
+        "ACT_ON_MESSAGE": {"description": "Agir sur le mail numéro N du dernier briefing", "params": {"ordinal": {"type": "integer", "min": 1, "max": 50, "required": true}, "operation": {"type": "enum", "enum": ["read", "summarize", "archive", "delete", "mark_done", "postpone", "ignore", "reply"], "required": true}, "reply_text": {"type": "string", "maxLength": 2000}}, "confirm": true},
+        "SENDER_RULE": {"description": "Classer un expéditeur", "params": {"email": {"type": "email", "required": true}, "category": {"type": "enum", "enum": ["vip", "prioritaire", "normal", "indesirable"], "required": true}}},
+        "COMPOSE": {"description": "Rédiger un nouveau mail (dialogue guidé)", "params": {"recipient": {"type": "string", "maxLength": 160}, "provider": {"type": "enum", "enum": ["outlook", "gmail"]}}},
+        "CONNECT": {"description": "Connecter un compte de messagerie", "params": {"provider": {"type": "enum", "enum": ["google", "outlook"], "required": true}}},
+        "CONTACTS": {"description": "Rechercher dans les contacts", "params": {"provider": {"type": "enum", "enum": ["google", "outlook"], "required": true}, "query": {"type": "string", "maxLength": 120}}},
+        "OUTLOOK_ACTION": {"description": "Action Outlook : supprimer le dernier mail, chercher, lire les mails d'un expéditeur, lister les dossiers", "params": {"operation": {"type": "enum", "enum": ["delete_last", "search", "read_from", "list_folders"], "required": true}, "query": {"type": "string", "maxLength": 160}}, "confirm": true}
+      }
+    },
+    "agenda": {
+      "description": "Agenda CHRONOS et calendrier Outlook",
+      "actions": {
+        "OUTLOOK_OPEN": {"description": "Ouvrir le calendrier Outlook", "params": {}},
+        "OUTLOOK_CREATE": {"description": "Créer un événement dans le calendrier Outlook (confirmation demandée)", "params": {"title": {"type": "string", "required": true, "maxLength": 160}, "start": {"type": "datetime", "required": true}, "end": {"type": "datetime"}}, "confirm": true},
+        "LIST": {"description": "Lister les rendez-vous CHRONOS d'une journée", "params": {"date": {"type": "date", "required": true}}},
+        "CREATE": {"description": "Proposer un rendez-vous CHRONOS (confirmation demandée)", "params": {"title": {"type": "string", "required": true, "maxLength": 160}, "start": {"type": "datetime", "required": true}, "end": {"type": "datetime"}, "notes": {"type": "string", "maxLength": 1000}}, "confirm": true},
+        "UPDATE": {"description": "Déplacer ou renommer un rendez-vous CHRONOS (confirmation demandée)", "params": {"date": {"type": "date", "required": true}, "target": {"type": "string", "required": true, "maxLength": 160}, "start": {"type": "datetime"}, "end": {"type": "datetime"}, "title": {"type": "string", "maxLength": 160}}, "confirm": true},
+        "DELETE": {"description": "Supprimer un rendez-vous CHRONOS (confirmation demandée)", "params": {"date": {"type": "date", "required": true}, "target": {"type": "string", "required": true, "maxLength": 160}}, "confirm": true}
+      }
+    },
+    "home": {
+      "description": "Domotique",
+      "actions": {
+        "DEVICE": {"description": "Allumer, éteindre ou régler un appareil", "params": {"device": {"type": "string", "required": true, "maxLength": 80}, "operation": {"type": "enum", "enum": ["on", "off", "brightness"], "required": true}, "brightness_pct": {"type": "integer", "min": 1, "max": 100}}},
+        "SCENE": {"description": "Activer une scène domotique", "params": {"scene": {"type": "string", "required": true, "maxLength": 80}}}
+      }
+    },
+    "haccp": {
+      "description": "Hygiène alimentaire et étiquettes de cuisine",
+      "actions": {
+        "OPEN": {"description": "Ouvrir le module HACCP", "params": {}},
+        "ANALYZE": {"description": "Analyser un sujet d'hygiène dans le module HACCP", "params": {"subject": {"type": "string", "required": true, "maxLength": 200}}},
+        "PRINT_DLC": {"description": "Imprimer une ou plusieurs étiquettes de préparation DLC pour un produit de la mise en place", "params": {"produit": {"type": "string", "maxLength": 120}, "quantite": {"type": "integer", "min": 1, "max": 99}}},
+        "ACTIVITY": {"description": "Compter les étiquettes enregistrées et imprimées sur une période", "params": {"period": {"type": "enum", "enum": ["today", "yesterday", "day_before", "this_week", "last_week", "this_month", "last_month", "last_n_days", "date", "range"], "required": true}, "days": {"type": "integer", "min": 1, "max": 366}, "start": {"type": "date"}, "end": {"type": "date"}}},
+        "CLOSING": {"description": "Bilan HACCP de fin de service d'une journée", "params": {"day": {"type": "enum", "enum": ["today", "yesterday", "date"], "required": true}, "date": {"type": "date"}}}
+      }
+    },
+    "work": {
+      "description": "Dossiers de travail, factures, relances et brouillons",
+      "actions": {
+        "DAY": {"description": "Programme de travail du jour", "params": {}},
+        "LIST_DOSSIERS": {"description": "Lister les dossiers de travail", "params": {}},
+        "DOSSIER": {"description": "Question sur un dossier : état, explication, préparation de relance", "params": {"dossier": {"type": "string", "maxLength": 120}, "request": {"type": "enum", "enum": ["status", "explain", "prepare_reminder", "other_action"], "required": true}, "invoice": {"type": "string", "maxLength": 60}}},
+        "INVOICE_BATCH": {"description": "Préparer les relances des factures en retard de N jours", "params": {"days": {"type": "integer", "min": 1, "max": 365, "required": true}}},
+        "RECORD_DRAFTS": {"description": "Enregistrer les brouillons de relance préparés (confirmation demandée)", "params": {"dossier": {"type": "string", "maxLength": 120}}, "confirm": true},
+        "RECORDING": {"description": "Confirmer, reprendre ou consulter un enregistrement de brouillons", "params": {"op": {"type": "enum", "enum": ["confirm", "resume", "status"], "required": true}, "reference": {"type": "hex", "length": 32}}, "confirm": true},
+        "RECORDINGS_LIST": {"description": "Lister les enregistrements de brouillons", "params": {}},
+        "CLEAR_CONTEXT": {"description": "Oublier le dossier en cours", "params": {}},
+        "PREVIEW_REPLY": {"description": "Réponse à une prévisualisation de relance", "params": {"decision": {"type": "enum", "enum": ["confirm", "cancel"], "required": true}}},
+        "REMINDER": {"description": "Programmer un rappel", "params": {"amount": {"type": "integer", "min": 1, "max": 9999, "required": true}, "unit": {"type": "enum", "enum": ["minutes", "heures", "jours"], "required": true}, "text": {"type": "string", "required": true, "maxLength": 300}}},
+        "RESULTS": {"description": "Consulter résultats, parcours ou rappels", "params": {"view": {"type": "enum", "enum": ["results", "runs", "reminders"], "required": true}}},
+        "FOLLOWUP": {"description": "Programmer le suivi d'une facture dans N jours", "params": {"invoice": {"type": "string", "maxLength": 120}, "days": {"type": "integer", "min": 1, "max": 366, "required": true}}},
+        "FOLLOWUP_AT": {"description": "Programmer le suivi d'une facture à une date précise", "params": {"invoice": {"type": "string", "required": true, "maxLength": 60}, "at": {"type": "datetime", "required": true}}},
+        "RUN": {"description": "État, reprise ou arrêt d'un parcours", "params": {"op": {"type": "enum", "enum": ["status", "resume", "stop"], "required": true}, "reference": {"type": "hex", "length": 32, "required": true}}},
+        "RUN_CONFIRM": {"description": "Confirmer une étape de parcours", "params": {"reference": {"type": "hex", "length": 32, "required": true}, "step": {"type": "string", "pattern": "[a-z][a-z0-9_-]{0,39}", "maxLength": 40, "required": true}, "fingerprint": {"type": "hex", "length": 64, "required": true}}, "confirm": true}
+      }
+    },
+    "finance": {
+      "description": "Surveillance boursière (lecture seule, aucun ordre)",
+      "actions": {
+        "VALUATION": {"description": "Valorisation du portefeuille suivi", "params": {}},
+        "LIST_MONITORING": {"description": "Lister alertes et routines de surveillance", "params": {}},
+        "ANALYZE": {"description": "Analyser des actions sur une période", "params": {"symbols": {"type": "array", "items": {"type": "enum", "enum": ["AAPL", "MSFT", "NVDA", "TSLA"]}, "required": true}, "period": {"type": "enum", "enum": ["1m", "3m", "1y", "5y"], "required": true}}},
+        "ALERT": {"description": "Proposer une alerte de cours (confirmation demandée)", "params": {"symbol": {"type": "enum", "enum": ["AAPL", "MSFT", "NVDA", "TSLA"], "required": true}, "condition": {"type": "enum", "enum": ["price_above", "price_below", "variation_above", "cross_above_mm200", "cross_below_mm200"], "required": true}, "threshold": {"type": "number", "min": 0, "max": 1000000000}}, "confirm": true},
+        "ROUTINE": {"description": "Proposer une routine d'analyse récurrente (confirmation demandée)", "params": {"symbols": {"type": "array", "items": {"type": "enum", "enum": ["AAPL", "MSFT", "NVDA", "TSLA"]}, "required": true}, "period": {"type": "enum", "enum": ["1m", "3m", "1y", "5y"], "required": true}, "recurrence": {"type": "enum", "enum": ["daily", "weekly"], "required": true}, "hour": {"type": "integer", "min": 0, "max": 23, "required": true}, "minute": {"type": "integer", "min": 0, "max": 59, "required": true}, "weekday": {"type": "integer", "min": 0, "max": 6}}, "confirm": true},
+        "DISABLE": {"description": "Proposer la désactivation d'une alerte ou routine (confirmation demandée)", "params": {"target_kind": {"type": "enum", "enum": ["alert", "routine"], "required": true}, "target_id": {"type": "hex", "length": 32, "required": true}}, "confirm": true},
+        "CONFIRM": {"description": "Confirmer une proposition financière par sa référence", "params": {"reference": {"type": "hex", "length": 32, "required": true}}, "confirm": true},
+        "RUN": {"description": "État ou reprise d'un parcours financier", "params": {"op": {"type": "enum", "enum": ["status", "resume"], "required": true}, "reference": {"type": "hex", "length": 32, "required": true}}},
+        "REFUSED": {"description": "Demande financière hors périmètre (ordre de bourse, modification, actualité)", "params": {"reason": {"type": "enum", "enum": ["order", "edit", "news", "unsupported"], "required": true}}}
+      }
+    },
+    "business": {
+      "description": "Outils d'entreprise",
+      "actions": {
+        "THEMIS_REPORT": {"description": "Bilan THEMIS de l'entreprise", "params": {}},
+        "THEMIS_OPEN": {"description": "Ouvrir THEMIS", "params": {}},
+        "AGORA_PIPELINE": {"description": "Pipeline commercial AGORA", "params": {}},
+        "AGORA_ADVICE": {"description": "Conseil commercial AGORA", "params": {"question": {"type": "string", "maxLength": 400}}},
+        "PROMO": {"description": "Studio promotionnel", "params": {}},
+        "TRAILER": {"description": "Bande-annonce", "params": {}},
+        "PACKAGER": {"description": "Empaqueteur d'applications", "params": {"auto_install": {"type": "boolean"}}}
+      }
+    },
+    "alarm": {
+      "description": "Réveil",
+      "actions": {
+        "SET": {"description": "Régler le réveil", "params": {"hour": {"type": "integer", "min": 0, "max": 23, "required": true}, "minute": {"type": "integer", "min": 0, "max": 59, "required": true}}},
+        "ENABLE": {"description": "Activer le réveil", "params": {}},
+        "DISABLE": {"description": "Désactiver le réveil", "params": {}},
+        "OPEN": {"description": "Ouvrir le réveil", "params": {}}
+      }
+    },
+    "assistant": {
+      "description": "Conversation libre",
+      "actions": {
+        "CHAT": {"description": "Question ou conversation libre sans action d'interface", "params": {"about_last_briefing": {"type": "boolean"}}},
+        "CLARIFY": {"description": "Demande ambiguë : poser une question courte de précision", "params": {"question": {"type": "string", "required": true, "maxLength": 240}}},
+        "DISPLAY_QUESTION": {"description": "Question sur le fichier affiché dans le Display", "params": {}},
+        "SET_CONVERSATION_MODE": {"description": "Activer ou quitter le mode brainstorming", "params": {"mode": {"type": "enum", "enum": ["brainstorm", "normal"], "required": true}}}
+      }
+    }
+  }
+}

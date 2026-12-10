@@ -2613,3 +2613,96 @@ test("Test micro uses the server capture and resumes after answering, not the ex
     else delete navigator.mediaDevices;
   }
 });
+
+function routeWith(responses) {
+  const fallback = global.fetch.getMockImplementation();
+  const queue = [...responses];
+  global.fetch.mockImplementation((url, options) => {
+    if (!String(url).endsWith("/commands/route")) return fallback(url, options);
+    const next = queue.shift();
+    if (next?.status) return Promise.resolve({ ok: false, status: next.status, json: async () => ({}) });
+    return Promise.resolve({ ok: true, status: 200, json: async () => ({ protocol: 2, route: next }) });
+  });
+}
+
+async function flush() {
+  await act(async () => { for (let i = 0; i < 12; i += 1) await Promise.resolve(); });
+}
+
+const fetched = (pattern) => global.fetch.mock.calls.filter(([url]) => pattern.test(String(url)));
+const logged = () => fetched(/\/commands\/log$/).map(([, options]) => JSON.parse(options.body));
+const spoke = (pattern) => speakFr.mock.calls.some(([text]) => pattern.test(String(text)));
+
+test("HERMES route une phrase libre sans grammaire locale et trace texte -> route -> résultat", async () => {
+  routeWith([{ module: "osint", action: "DOMAIN", params: { domain: "example.com" } }]);
+  await mount();
+  await send("jette un œil côté nom de domaine sur example point com");
+  await flush();
+  expect(host.querySelector('[data-testid="workspace-HeraclesPanel"]')?.getAttribute("data-input")).toBe("domain:example.com");
+  const [[, request]] = fetched(/\/commands\/route$/);
+  const sent = JSON.parse(request.body);
+  expect(sent).toMatchObject({ protocol: 2, text: "jette un œil côté nom de domaine sur example point com" });
+  const events = logged().filter((event) => event.command_id === sent.command_id);
+  expect(events.map((event) => event.status)).toEqual(["received", "running", "succeeded"]);
+  expect(events[2].route).toEqual({ module: "osint", action: "DOMAIN", params: { domain: "example.com" } });
+});
+
+test("routeur HERMES indisponible : la grammaire hors ligne prend le relais", async () => {
+  routeWith([{ status: 503 }]);
+  await mount();
+  await send("Zirius, analyse le domaine example.com");
+  await flush();
+  expect(host.querySelector('[data-testid="workspace-HeraclesPanel"]')?.getAttribute("data-input")).toBe("domain:example.com");
+  expect(logged().some((event) => event.status === "failed" && /secours hors ligne/.test(event.detail))).toBe(true);
+});
+
+test("« réimprime » est un réflexe local qui ne relance jamais d'impression", async () => {
+  routeWith([]);
+  await mount();
+  await send("réimprime l'étiquette");
+  await flush();
+  expect(fetched(/\/commands\/route$/)).toHaveLength(0);
+  expect(fetched(/\/haccp\//)).toHaveLength(0);
+  expect(spoke(/Aucune impression lancée/)).toBe(true);
+  expect(logged().at(-1)).toMatchObject({ status: "cancelled", source: "reflex.reprint" });
+});
+
+test("effacer la mémoire routée exige un « oui » explicite ; « non » n'efface rien", async () => {
+  const forget = { module: "memory", action: "FORGET_ALL", params: {} };
+  routeWith([forget, forget]);
+  await mount();
+  await send("oublie tout ce que tu sais sur moi");
+  await flush();
+  expect(spoke(/Dis oui pour confirmer/)).toBe(true);
+  await send("non");
+  await flush();
+  expect(fetched(/\/chat\/reset$/)).toHaveLength(0);
+  await send("vide ta mémoire");
+  await flush();
+  expect(fetched(/\/chat\/reset$/)).toHaveLength(0);
+  await send("oui");
+  await flush();
+  expect(fetched(/\/chat\/reset$/)).toHaveLength(1);
+  expect(logged().at(-1)).toMatchObject({ status: "succeeded", source: "confirmation" });
+});
+
+test("un rendez-vous Outlook routé n'est créé qu'après confirmation", async () => {
+  routeWith([{ module: "agenda", action: "OUTLOOK_CREATE", params: { title: "Dentiste", start: "2026-12-01T09:00:00+01:00" } }]);
+  await mount();
+  await send("cale-moi le dentiste mardi 1er décembre à 9 h dans Outlook");
+  await flush();
+  expect(fetched(/\/outlook\/events$/)).toHaveLength(0);
+  await send("oui");
+  await flush();
+  const [[, request]] = fetched(/\/outlook\/events$/);
+  expect(JSON.parse(request.body)).toEqual({ titre: "Dentiste", start: "2026-12-01T08:00:00", end: "2026-12-01T09:00:00", tz: "UTC" });
+});
+
+test("supprimer un mail routé sans briefing préalable n'appelle jamais Graph", async () => {
+  routeWith([{ module: "mail", action: "ACT_ON_MESSAGE", params: { ordinal: 2, operation: "delete" } }]);
+  await mount();
+  await send("vire le deuxième mail");
+  await flush();
+  expect(fetched(/mail|messages/i).filter(([, options]) => options?.method && options.method !== "GET")).toHaveLength(0);
+  expect(logged().at(-1)).toMatchObject({ status: "failed" });
+});

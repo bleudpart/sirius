@@ -37,6 +37,7 @@ class CreateEventReq(BaseModel):
 class IntentReq(BaseModel):
     text: str
     keys: dict = {}
+    route: dict | None = None
 
 
 class IntentExecuteReq(BaseModel):
@@ -49,6 +50,27 @@ class IntentExecuteReq(BaseModel):
 # exécution. Un jeton à usage unique est émis lors de l'analyse, puis exigé par /intent/execute.
 _SENSITIVE_INTENTS = {"outlook.delete_email"}
 _pending_actions: dict[str, dict] = {}
+
+
+def _outlook_intent_from_route(route) -> dict | None:
+    """Route HERMES mail.OUTLOOK_ACTION -> intent Outlook, sans relire le texte."""
+    from command_router import InvalidRoute, validate_route
+    try:
+        route = validate_route(route)
+    except InvalidRoute:
+        return None
+    if route["module"] != "mail" or route["action"] != "OUTLOOK_ACTION":
+        return None
+    operation, query = route["params"]["operation"], route["params"].get("query", "")
+    if operation == "delete_last":
+        return {"intent": "outlook.delete_email", "parameters": {}}
+    if operation == "list_folders":
+        return {"intent": "outlook.list_folders", "parameters": {}}
+    if not query:
+        return None
+    if operation == "read_from":
+        return {"intent": "outlook.read_email", "parameters": {"from": query}}
+    return {"intent": "outlook.search_email", "parameters": {"query": query}}
 
 
 def _parse_outlook_intent(text: str) -> dict:
@@ -358,7 +380,9 @@ def make_outlook_router(db):
         """Analyse une commande Outlook en langage naturel et retourne l'intent structuré.
         Les actions sensibles (suppression) exigent une confirmation avant exécution réelle."""
         uid = await resolve_user_id(request, db)
-        parsed = _parse_outlook_intent(req.text)
+        parsed = _outlook_intent_from_route(req.route) if req.route is not None else _parse_outlook_intent(req.text)
+        if parsed is None:
+            raise HTTPException(status_code=422, detail="Route Outlook invalide : aucune action effectuée.")
         intent_name = parsed["intent"]
         parameters = parsed["parameters"]
         if intent_name in _SENSITIVE_INTENTS:

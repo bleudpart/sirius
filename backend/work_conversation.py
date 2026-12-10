@@ -63,6 +63,62 @@ def work_intent(text: str) -> str | None:
     return None
 
 
+INTENT_ACTIONS = {
+    "recordings_list": "RECORDINGS_LIST", "record_drafts": "RECORD_DRAFTS", "recording": "RECORDING",
+    "preview_reply": "PREVIEW_REPLY", "clear": "CLEAR_CONTEXT", "invoice_batch": "INVOICE_BATCH",
+    "dossier": "DOSSIER", "list": "LIST_DOSSIERS", "day": "DAY",
+}
+RECORD_ACTIONS = {"RECORD_DRAFTS", "RECORDING", "RECORDINGS_LIST"}
+_RECORDING_OPS = {"confirme": "confirm", "reprends": "resume", "reprendre": "resume", "etat": "status", "suivi": "status"}
+
+
+def parse_work_command(text: str) -> dict | None:
+    """Grammaire héritée (clients sans HERMES) : le texte est lu une seule fois et devient une commande typée.
+
+    `_text` n'est conservé que pour retrouver un titre de dossier ou une facture dans les données lues.
+    """
+    value = normalized(text)
+    intent = work_intent(text)
+    pending_only = False
+    if intent is None:
+        if not PREVIEW_REPLY.fullmatch(value):
+            return None
+        intent, pending_only = "preview_reply", True
+    action = INTENT_ACTIONS[intent]
+    params: dict = {}
+    if action == "PREVIEW_REPLY":
+        params["decision"] = "cancel" if re.match(r"^(?:non|annule|laisse tomber)\b", value) else "confirm"
+    elif action == "RECORDING":
+        match = re.fullmatch(
+            r"(confirme|reprends|reprendre|etat|suivi) (?:l'enregistrement|de l'enregistrement) ([a-f0-9]{32})[\s.!?]*", value,
+        )
+        if match:
+            params = {"op": _RECORDING_OPS[match[1]], "reference": match[2]}
+        elif re.fullmatch(r"confirme l'enregistrement (?:de ces|des) brouillons[\s.!?]*", value):
+            params = {"op": "confirm"}
+    elif action == "RECORD_DRAFTS":
+        target = re.fullmatch(
+            r"(?:enregistre|enregistrer) (?:ces|les) (?:preparations|brouillons|relances) dans le dossier (.+?)[\s.!?]*", value,
+        )
+        if target:
+            params = {"dossier": target[1].strip(" «»\"")}
+        elif not re.fullmatch(r"(?:enregistre|enregistrer) (?:ce|le) brouillon[\s.!?]*", value):
+            params = {"_unresolved": True}
+    elif action == "INVOICE_BATCH":
+        days = batch_days(value)
+        params = {} if days is None else {"days": days}
+    elif action == "DOSSIER":
+        action_request = re.search(r"\b(?:prepare|preparer|envoie|envoyer|supprime|supprimer|cree|creer|transforme|surveille|planifie|relance)\b", value)
+        prepare_followup = (
+            re.search(r"\b(?:prepare|preparer)\b", value) and re.search(r"\brelance\b", value)
+            and not re.search(r"\b(?:envoie|envoyer|supprime|supprimer|cree|creer|transforme|surveille|planifie)\b", value)
+        )
+        request = ("prepare_reminder" if prepare_followup else "other_action" if action_request
+                   else "explain" if re.search(r"\b(?:pourquoi|explique)\b", value) else "status")
+        params = {"request": request, "_text": value}
+    return {"module": "work", "action": action, "params": params, "pending_only": pending_only}
+
+
 @dataclass(frozen=True)
 class WorkReaders:
     day: Reader
@@ -153,18 +209,23 @@ class WorkConversation:
         return await reader(*args, **kwargs)
 
     async def handle(self, req, user: dict, request: Request) -> dict | None:
-        intent = work_intent(req.text)
-        possible_reply = PREVIEW_REPLY.fullmatch(normalized(req.text))
-        if intent is None and not possible_reply:
+        """Chemin hérité : texte analysé une seule fois par `parse_work_command`, puis exécuté."""
+        command = parse_work_command(req.text)
+        if command is None:
             return None
+        return await self.execute(command, req, user, request)
+
+    async def execute(self, command: dict, req, user: dict, request: Request) -> dict | None:
+        """Exécute une commande work typée (route HERMES) sans relire le texte brut."""
+        action, params = command["action"], command.get("params") or {}
         if self.readers is None:
             logger.error("Work conversation readers are not configured")
             raise HTTPException(503, "Le service de conversation métier n'est pas configuré.")
         # Mutations must not run in a timed-out reader thread that could write later.
-        if intent in ("record_drafts", "recording", "recordings_list"):
+        if action in RECORD_ACTIONS:
             try:
                 await self._ensure_indexes()
-                return await self._record(req, user, request, intent)
+                return await self._record(req, user, request, action, params)
             except (sqlite3.Error, PyMongoError) as exc:
                 logger.exception("Draft recording storage unavailable; inspect persistent operation before retry")
                 raise HTTPException(503, "Le stockage des préparations est indisponible. L'enregistrement peut être partiel : "
@@ -173,7 +234,7 @@ class WorkConversation:
         try:
             async with asyncio.timeout(READ_TIMEOUT):
                 await self._ensure_indexes()
-                if intent is None:
+                if command.get("pending_only"):
                     pending = await self.db.sirius_work_contexts.find_one({
                         "user_id": user["user_id"], "session_id": req.session_id or "default",
                         "$or": [{"preview_pending": True}, {"recording_pending": True}],
@@ -181,21 +242,19 @@ class WorkConversation:
                     })
                     if not pending or (req.environment or {}).get("work_context_clear"):
                         return None
-                    intent = "preview_reply"
-                return await self._answer(req, user, request, intent)
+                return await self._answer(req, user, request, action, params)
         except TimeoutError as exc:
             logger.warning("Work conversation authorized read timed out")
             raise HTTPException(503, "Lecture métier trop longue. Aucune action effectuée ; réessayez après vérification de la connexion.") from exc
 
-    async def _record(self, req, user, request, intent):
+    async def _record(self, req, user, request, action, params):
         if self.recordings is None or self.readers is None:
             logger.error("Draft recording service is not configured")
             raise HTTPException(503, "L'enregistrement de brouillons est indisponible.")
         uid, session = user["user_id"], req.session_id or "default"
-        text = normalized(req.text)
         if (req.environment or {}).get("work_context_clear"):
             await self.db.sirius_work_contexts.delete_many({"user_id": uid, "session_id": session})
-        if intent == "recordings_list":
+        if action == "RECORDINGS_LIST":
             listing = await self.recordings.listing(uid)
             lines = ["Suivi des demandes d'enregistrement de brouillons (aucun envoi)."]
             for item in listing["items"]:
@@ -210,29 +269,21 @@ class WorkConversation:
                          "ou « Reprends l'enregistrement référence » pour reprendre une demande déjà approuvée.")
             return {"state": "READ_ONLY", "executed": False, "answer": "\n".join(lines),
                     "work_recordings": listing}
-        if intent == "recording":
-            match = re.fullmatch(
-                r"(confirme|reprends|reprendre|etat|suivi) (?:l'enregistrement|de l'enregistrement) ([a-f0-9]{32})[\s.!?]*", text,
-            )
-            if re.fullmatch(r"confirme l'enregistrement (?:de ces|des) brouillons[\s.!?]*", text):
+        if action == "RECORDING":
+            op, operation_id = params.get("op"), params.get("reference")
+            if op == "confirm" and not operation_id:
                 saved = await self.db.sirius_work_contexts.find_one({
                     "user_id": uid, "session_id": session,
                     "expires_at": {"$gt": datetime.now(timezone.utc).isoformat()},
                 }) if not (req.environment or {}).get("work_context_clear") else None
                 operation_id = (saved or {}).get("recording_id")
-                if operation_id:
-                    match = re.fullmatch(
-                        r"(confirme) (?:l'enregistrement) ([a-f0-9]{32})",
-                        f"confirme l'enregistrement {operation_id}",
-                    )
-            if not match:
+            if not op or not operation_id:
                 return {"state": "NEEDS_CLARIFICATION", "executed": False, "persisted": False,
                         "answer": "Indiquez la référence exacte : « Suivi de l'enregistrement référence » "
                                   "ou « Confirme l'enregistrement référence ». Un oui seul n'autorise aucun enregistrement."}
-            operation_id = match[2]
-            if match[1] in ("confirme", "reprends", "reprendre"):
+            if op in ("confirm", "resume"):
                 # Reprise also requires the exact reference of an already approved operation.
-                if match[1] != "confirme":
+                if op != "confirm":
                     previous = await self.recordings.status(uid, operation_id, request)
                     if not previous["approved"]:
                         result = previous
@@ -250,16 +301,14 @@ class WorkConversation:
                 "user_id": uid, "session_id": session, "expires_at": {"$gt": datetime.now(timezone.utc).isoformat()},
             })
             preview = (context or {}).get("recording_preview") or {}
-            single = re.fullmatch(r"(?:enregistre|enregistrer) (?:ce|le) brouillon[\s.!?]*", text)
-            target = re.fullmatch(
-                r"(?:enregistre|enregistrer) (?:ces|les) (?:preparations|brouillons|relances) dans le dossier (.+?)[\s.!?]*", text,
-            )
+            target = params.get("dossier")
+            single = not target and not params.get("_unresolved")
             dossier_id = preview.get("dossier_id") if single else None
             if single and environment.get("work_dossier_id") not in (None, dossier_id):
                 raise HTTPException(409, "Le dossier affiché a changé. Préparez de nouveau la relance dans le dossier voulu.")
             if target:
                 dossiers = (await self._read(self.readers.dossiers, request))["dossiers"]
-                named = [item for item in dossiers if normalized(item["title"]) == target[1].strip(" «»\"")]
+                named = [item for item in dossiers if normalized(item["title"]) == normalized(target).strip(" «»\"")]
                 dossier_id = named[0]["id"] if len(named) == 1 else None
             if not dossier_id:
                 return {"state": "NEEDS_CLARIFICATION", "executed": False, "persisted": False,
@@ -278,7 +327,7 @@ class WorkConversation:
                 "work_recording": result, "answer": recording_report(result),
                 "work_sources": [item["source"] for item in result["items"]]}
 
-    async def _answer(self, req, user: dict, request: Request, intent: str) -> dict:
+    async def _answer(self, req, user: dict, request: Request, action: str, params: dict) -> dict:
         readers = self.readers
         assert readers is not None
         uid = user["user_id"]
@@ -290,13 +339,13 @@ class WorkConversation:
         })
         if environment.get("work_context_clear"):
             await self.db.sirius_work_contexts.delete_many({"user_id": uid, "session_id": session})
-        if intent == "clear":
+        if action == "CLEAR_CONTEXT":
             await self.db.sirius_work_contexts.delete_many({"user_id": uid, "session_id": session})
             return {"answer": "Le contexte temporaire du dossier est effacé. Le dossier et ses données sont conservés.",
                     "state": "READ_ONLY", "executed": False, "verified_at": now.isoformat(), "work_context": None,
                     "work_context_cleared": True, "work_sources": [], "work_suggestions": []}
-        if intent == "preview_reply":
-            cancelled = bool(re.match(r"^(?:non|annule|laisse tomber)\b", normalized(req.text)))
+        if action == "PREVIEW_REPLY":
+            cancelled = params.get("decision") == "cancel"
             pending = await self.db.sirius_work_contexts.find_one({"user_id": uid, "session_id": session})
             await self.db.sirius_work_contexts.update_one(
                 {"user_id": uid, "session_id": session},
@@ -330,8 +379,8 @@ class WorkConversation:
             return {**base, "state": "NEEDS_CLARIFICATION", "answer": message,
                     "work_context_cleared": True, "work_suggestions": ["Liste mes dossiers"]}
 
-        if intent == "invoice_batch":
-            days = batch_days(normalized(req.text))
+        if action == "INVOICE_BATCH":
+            days = params.get("days")
             if days is None:
                 return await clarify(
                     "Précisez un lot de votre compte et un seuil en jours, par exemple : "
@@ -359,7 +408,7 @@ class WorkConversation:
                 "work_sources": [item["source"] for item in batch["items"] if item["source"]],
             }
 
-        if intent == "day":
+        if action == "DAY":
             day, queue = await asyncio.gather(
                 self._read(readers.day, request, on=today), self._read(readers.queue, request),
             )
@@ -374,16 +423,23 @@ class WorkConversation:
 
         result = await self._read(readers.dossiers, request)
         dossiers = result["dossiers"]
-        if intent == "list":
+        if action == "LIST_DOSSIERS":
             names = "\n".join(f"- {item['title']}" for item in dossiers)
             answer = "Vos dossiers accessibles :\n" + names if dossiers else "Aucun dossier privé enregistré."
             if len(dossiers) >= 200:
                 answer += "\nListe limitée à 200 dossiers ; elle peut être incomplète."
             return {**base, "answer": answer, "work_suggestions": ["Où en est le dossier « nom du dossier » ?"]}
 
-        text = normalized(req.text)
-        named = [item for item in dossiers if normalized(item["title"])
-                 and re.search(r"(?<!\w)" + re.escape(normalized(item["title"])) + r"(?!\w)", text)]
+        text = params.get("_text")
+        wanted = normalized(params.get("dossier") or "").strip(" «»\"")
+        if text is not None:
+            named = [item for item in dossiers if normalized(item["title"])
+                     and re.search(r"(?<!\w)" + re.escape(normalized(item["title"])) + r"(?!\w)", text)]
+        elif wanted:
+            named = [item for item in dossiers if normalized(item["title"]) == wanted] or [
+                item for item in dossiers if normalized(item["title"]) and wanted in normalized(item["title"])]
+        else:
+            named = []
         # Longer titles disambiguate a title that is a substring of another.
         named = [item for item in named if not any(
             len(other["title"]) > len(item["title"])
@@ -394,10 +450,10 @@ class WorkConversation:
         if explicit is not None and (not isinstance(explicit, str) or len(explicit) > 120):
             raise HTTPException(422, "Référence de dossier invalide.")
         selected_id = None
-        unknown_named_dossier = (
-            not named and not re.search(r"\b(?:ce|mon|notre) dossier\b", text)
+        unknown_named_dossier = not named and (bool(wanted) if text is None else (
+            not re.search(r"\b(?:ce|mon|notre) dossier\b", text)
             and re.search(r"\bdossier\s+(?!(?:courant|actuel|selectionne|en cours)\b)[a-z0-9«\"]", text)
-        )
+        ))
         if unknown_named_dossier:
             return await clarify("Je ne retrouve pas ce nom de dossier dans les dossiers accessibles. Donnez son titre exact ou sélectionnez-le dans Mes dossiers ; le contexte précédent n'est pas utilisé à sa place.")
         if len(named) == 1:
@@ -429,21 +485,24 @@ class WorkConversation:
             {"$set": context, "$unset": {"preview_pending": "", "recording_preview": "", "recording_pending": "", "recording_id": ""}}, upsert=True,
         )
         base["work_context"] = context
-        action_request = bool(re.search(r"\b(?:prepare|preparer|envoie|envoyer|supprime|supprimer|cree|creer|transforme|surveille|planifie|relance)\b", text))
-        prepare_followup = (
-            re.search(r"\b(?:prepare|preparer)\b", text) and re.search(r"\brelance\b", text)
-            and not re.search(r"\b(?:envoie|envoyer|supprime|supprimer|cree|creer|transforme|surveille|planifie)\b", text)
-        )
-        if prepare_followup:
+        request_kind = params.get("request", "status")
+        if request_kind == "prepare_reminder":
             candidates = [item for item in thread["sources"] if item["source"]["kind"] == "facture"]
-            named_invoices = [item for item in candidates if any(
-                re.search(r"\b(?:facture|reference|relance)\s+[«\"#]?"
-                          + re.escape(normalized(str(reference))) + r"(?!\w)", text)
-                for reference in (item["source"]["id"], item["data"].get("number")) if reference
-            )]
-            bulk_or_condition = re.search(
-                r"\b(?:tous|toutes|chaque|factures|jours?|semaines?|mois|si|sauf|uniquement|seulement|plus de|moins de|et|puis)\b", text,
-            )
+            if text is not None:
+                named_invoices = [item for item in candidates if any(
+                    re.search(r"\b(?:facture|reference|relance)\s+[«\"#]?"
+                              + re.escape(normalized(str(reference))) + r"(?!\w)", text)
+                    for reference in (item["source"]["id"], item["data"].get("number")) if reference
+                )]
+                bulk_or_condition = re.search(
+                    r"\b(?:tous|toutes|chaque|factures|jours?|semaines?|mois|si|sauf|uniquement|seulement|plus de|moins de|et|puis)\b", text,
+                )
+            else:
+                invoice = normalized(params.get("invoice") or "").strip(" «»\"#")
+                named_invoices = [item for item in candidates if invoice and invoice in {
+                    normalized(str(reference)) for reference in (item["source"]["id"], item["data"].get("number")) if reference
+                }]
+                bulk_or_condition = None
             if len(named_invoices) != 1 or bulk_or_condition:
                 labels = "; ".join(
                     f"{item['data'].get('number') or 'sans numéro'} (référence {item['source']['id']})"
@@ -486,7 +545,7 @@ class WorkConversation:
                     "dossier_id": selected_id, "verified_at": preview["verified_at"], "items": [preview],
                 }}},
             )
-        elif action_request:
+        elif request_kind == "other_action":
             answer = (
                 f"Dossier identifié : « {thread['dossier']['title']} ». "
                 "Cette première interface conversationnelle peut lire le dossier et ses sources, mais pas encore exécuter ce parcours. "
@@ -495,7 +554,7 @@ class WorkConversation:
             base["state"] = "NOT_EXECUTED"
         else:
             answer = dossier_summary(thread)
-        if re.search(r"\b(?:pourquoi|explique)\b", text):
+        if request_kind == "explain" or (text is not None and re.search(r"\b(?:pourquoi|explique)\b", text)):
             if thread["suggestions"]:
                 answer += "\nPourquoi ces propositions :\n" + "\n".join(
                     f"- {item['kind']} : {item['why_suggested']['rule']}"
@@ -503,7 +562,7 @@ class WorkConversation:
                 )
             else:
                 answer += "\nAucune proposition disponible à expliquer."
-        if "dernier devis" in text or "ce devis" in text or "ce client" in text or "cette facture" in text:
+        if text is not None and ("dernier devis" in text or "ce devis" in text or "ce client" in text or "cette facture" in text):
             answer += "\nLa sélection du dossier ne désigne pas à elle seule un client, une facture ou un devis : précisez la référence exacte avant une action."
         return {
             **base, "answer": answer, "work_context": context,

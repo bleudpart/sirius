@@ -1,4 +1,6 @@
-import { handleVoiceLabelCommand, matchPreparation, parseDlcLabelCommand, printVoiceDlcLabels, routeVoiceLabel } from "./haccpVoiceLabels";
+import {
+  handleVoiceLabelCommand, matchPreparation, parseDlcLabelCommand, printRoutedDlc, printVoiceDlcLabels, reprintDecision, routeVoiceLabel,
+} from "./haccpVoiceLabels";
 
 const LIST = {
   version: 4, noms: ["Sauce tomate", "Sauce béchamel", "Riz cuit"], duree_heures: 72,
@@ -108,6 +110,48 @@ test("routeur indisponible : repli sur les formulations locales", async () => {
   const outcome = await handleVoiceLabelCommand("imprime une étiquette sauce tomate", { route, print });
   expect(print).toHaveBeenCalledTimes(1);
   expect(outcome.message).toMatch(/Sauce tomate/);
+});
+
+test("route HERMES PRINT_DLC : quantité hors bornes refusée sans rien créer", async () => {
+  global.fetch = jest.fn();
+  const print = jest.fn();
+  for (const quantite of [0, 11, 2.5]) {
+    const outcome = await printRoutedDlc({ produit: "Riz cuit", quantite }, { print });
+    expect(outcome.message).toMatch(/entre 1 et 10 étiquettes/);
+  }
+  expect(global.fetch).not.toHaveBeenCalled();
+  expect(print).not.toHaveBeenCalled();
+});
+
+test("route HERMES PRINT_DLC : imprime le produit typé sans réanalyser la phrase", async () => {
+  const posted = [];
+  global.fetch = registry(posted);
+  const print = jest.fn(async () => ({ status: "accepted" }));
+  const outcome = await printRoutedDlc({ produit: "Riz cuit", quantite: 2 }, { print });
+  expect(posted).toHaveLength(2);
+  expect(outcome.lastPrint).toMatchObject({ labelId: 42, product: "Riz cuit", status: "accepted" });
+});
+
+test("une impression incertaine n’est jamais annoncée comme réussie et arrête la série", async () => {
+  const posted = [];
+  global.fetch = registry(posted);
+  const print = jest.fn(async () => ({ status: "uncertain" }));
+  const outcome = await printVoiceDlcLabels({ count: 3, product: "riz cuit" }, { print });
+  expect(print).toHaveBeenCalledTimes(1);
+  expect(outcome.message).not.toMatch(/C’est parti/);
+  expect(outcome.message).toMatch(/incertaine/);
+  expect(outcome.lastPrint.status).toBe("uncertain");
+});
+
+test("réimprime : aucune relance, quel que soit le statut précédent", () => {
+  expect(reprintDecision(null).message).toMatch(/aucune étiquette récente/i);
+  const base = { labelId: 7, product: "Riz cuit", dlc: "2026-12-09T16:00:00Z" };
+  for (const status of ["uncertain", "pending", "claimed", "unknown"]) {
+    expect(reprintDecision({ ...base, status }).message).toMatch(/Vérifie d’abord la sortie papier/);
+  }
+  expect(reprintDecision({ ...base, status: "not_started" }).message).toMatch(/jamais partie/);
+  expect(reprintDecision({ ...base, status: "accepted" }).message).toMatch(/aucune impression lancée/);
+  for (const status of ["uncertain", "accepted", "not_started"]) expect(reprintDecision({ ...base, status }).status).toBe("cancelled");
 });
 
 test("ignore un produit renvoyé par le LLM hors de la mise en place", async () => {

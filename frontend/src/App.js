@@ -37,7 +37,11 @@ import MobileNavigation from "@/MobileNavigation";
 import { WorkspaceClock, WorkspaceNavigation, WorkspaceSummary } from "@/components/WorkspaceRails";
 import { useAuth } from "@/AuthGate";
 import { useHaccpPrinterRelay } from "./HaccpPrinter";
-import { handleVoiceLabelCommand, mentionsLabel } from "./haccpVoiceLabels";
+import { handleVoiceLabelCommand, loadVoiceLabelContext, mentionsLabel, printRoutedDlc, reprintDecision } from "./haccpVoiceLabels";
+import { extractRoute, newCommandId, routeNeedsConfirmation } from "@/lib/intentContract";
+import { createCommandDispatcher } from "@/lib/commandDispatcher";
+import { logCommand } from "@/lib/commandLog";
+import { detectReflex } from "@/lib/commandReflexes";
 import { useHaccpRelevePrintRelay } from "./haccpRelevePrinter";
 import useMailCache from "@/hooks/useMailCache";
 import { App as CapacitorApp } from "@capacitor/app";
@@ -53,7 +57,7 @@ import { explainStartupDiagnostic } from "@/startupDiagnostic";
 import MicrophoneIndicator from "@/components/MicrophoneIndicator";
 import GettingStarted, { gettingStartedKey } from "@/components/GettingStarted";
 import { createVoiceSession } from "@/voiceSession";
-import { streamConversation, requestConversation, requestAssistantIntent, requestTranscription, requestNewsBriefing, requestWeatherBulletin } from "@/services/assistantApi";
+import { streamConversation, requestConversation, requestAssistantIntent, requestCommandRoute, requestTranscription, requestNewsBriefing, requestWeatherBulletin } from "@/services/assistantApi";
 import { newsBulletinScope } from "./newsCommandRouting";
 import { isResumeWorkCommand, isWorkBriefingCommand } from "./workBriefing";
 import { chronosConfirmation } from "./chronos";
@@ -615,6 +619,10 @@ function App() {
   const handleCommandRef = useRef(null);
   const chronosConfirmationRef = useRef(null);
   const dlcLabelPendingRef = useRef(null);
+  const lastLabelPrintRef = useRef(null);
+  // Confirmation d'une route HERMES sensible sans dialogue dédié : { say, run, route, commandId }.
+  const pendingRouteConfirmRef = useRef(null);
+  const routeHandlersRef = useRef({});
   const workPreviewPendingRef = useRef(false);
   const haccpActivityPendingRef = useRef(null);
   const workConversationContextRef = useRef({ work_context_clear: true });
@@ -1642,14 +1650,15 @@ function App() {
   // Réponse intelligente via le cerveau cloud, en flux avec fallbacks
   // externalSignal : permet à resolveIntent d'annuler proprement ce flux si une action UI est
   // détectée entre-temps (les deux partent en parallèle pour ne pas s'additionner en latence).
-  const cloudAnswer = useCallback(async (command, { signal: externalSignal, mode: requestedMode } = {}) => {
+  const cloudAnswer = useCallback(async (command, { signal: externalSignal, mode: requestedMode, route = null, commandId = null } = {}) => {
     externalSignal = externalSignal || renderVoiceSignal;
     if (externalSignal.aborted) return;
-    command = haccpActivityFollowup(command, haccpActivityPendingRef.current) || command;
+    // Avec une route HERMES, le serveur reçoit l'intention typée : aucune relecture locale du texte.
+    if (!route) command = haccpActivityFollowup(command, haccpActivityPendingRef.current) || command;
     setVoicePhase("thinking");
     setStatus("thinking");
 
-    if (isLocalTimeQuestion(command)) {
+    if (!route && isLocalTimeQuestion(command)) {
       const answer = localAnswer(command);
       setText(answer);
       speakOut(answer);
@@ -1683,6 +1692,8 @@ function App() {
     };
     const payload = JSON.stringify({
       text: command,
+      ...(route ? { route } : {}),
+      ...(commandId ? { command_id: commandId } : {}),
       session_id: sessionId.current,
       keys,
       profile: profile || {},
@@ -4285,6 +4296,106 @@ function App() {
     });
   }, [booting, speakOut]);
 
+  // Dialogues historiques en cours : leur réponse (« oui », un nom de produit…) reste traitée localement.
+  const legacyDialogRef = useRef(false);
+  legacyDialogRef.current = Boolean(
+    archiveChoice || outlookChoice || musicChoice || pendingEmailCompose || pendingEmailSetup || pendingEmailAction || pendingActionPlan,
+  );
+  const miseEnPlaceRef = useRef({ names: [], at: 0, loading: false });
+  const routeContext = useCallback(() => {
+    const cache = miseEnPlaceRef.current;
+    if (!cache.loading && Date.now() - cache.at > 10 * 60 * 1000) {
+      cache.loading = true;
+      loadVoiceLabelContext()
+        .then((loaded) => { miseEnPlaceRef.current = { names: loaded?.names || [], at: Date.now(), loading: false }; })
+        .catch(() => { miseEnPlaceRef.current = { ...miseEnPlaceRef.current, at: Date.now(), loading: false }; });
+    }
+    const display = window.__siriusDisplayFile;
+    return {
+      ...(cache.names.length ? { mise_en_place: cache.names } : {}),
+      ...(display?.name ? { display_file: String(display.name).slice(0, 160) } : {}),
+      ...(dlcLabelPendingRef.current ? { pending: "haccp.PRINT_DLC produit" } : {}),
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Paris",
+      platform: window.Capacitor?.isNativePlatform?.() ? "android" : window.siriusNative ? "electron" : "web",
+    };
+  }, []);
+  const dispatcherRef = useRef(null);
+  if (!dispatcherRef.current) dispatcherRef.current = createCommandDispatcher(() => routeHandlersRef.current);
+
+  // Porte HERMES : confirmation en attente → réflexes locaux → routeur IA → dispatcher.
+  // Retourne false quand la grammaire historique doit traiter la phrase (dialogue en cours).
+  const routeThroughHermes = useCallback((command) => {
+    const speak = (message) => { setText(message); setStatus("speaking"); speakOut(message); };
+    const confirmation = pendingRouteConfirmRef.current;
+    if (confirmation) {
+      pendingRouteConfirmRef.current = null;
+      const answer = command.toLowerCase();
+      const trace = { command_id: confirmation.commandId, route: confirmation.route, source: "confirmation" };
+      if (isVoiceNo(answer)) {
+        logCommand({ ...trace, status: "cancelled", text: command });
+        speak("Annulé, rien n'a été fait.");
+        return true;
+      }
+      if (isVoiceYes(answer)) {
+        Promise.resolve()
+          .then(confirmation.run)
+          .then((status) => logCommand({ ...trace, status: typeof status === "string" ? status : "accepted" }))
+          .catch((failure) => {
+            logCommand({ ...trace, status: "failed", detail: failure?.message });
+            speak("L'action confirmée a échoué. Rien d'autre n'a été tenté.");
+          });
+        return true;
+      }
+      // Autre phrase : la confirmation expire sans rien exécuter, la nouvelle demande est routée.
+      logCommand({ ...trace, status: "cancelled", detail: "confirmation abandonnée" });
+    }
+
+    const legacyDialog = legacyDialogRef.current || Boolean(
+      chronosConfirmationRef.current || workPreviewPendingRef.current || dlcLabelPendingRef.current
+      || haccpActivityPendingRef.current || lastBulletinRef.current?.focused,
+    );
+    const reflex = detectReflex(command);
+    if (reflex && !(reflex === "cancel" && legacyDialog)) {
+      const commandId = newCommandId();
+      if (reflex === "stop") {
+        cancelSpeech();
+        setStatus("idle");
+        setText("D'accord, je me tais.");
+      } else if (reflex === "cancel") {
+        speak("Annulé.");
+      } else {
+        const decision = reprintDecision(lastLabelPrintRef.current);
+        showOnDisplay({ type: "message", titre: "ÉTIQUETTES DLC", contenu: decision.message });
+        speak(decision.message);
+      }
+      logCommand({ command_id: commandId, status: reflex === "stop" ? "succeeded" : "cancelled", text: command, source: `reflex.${reflex}` });
+      return true;
+    }
+    if (legacyDialog) return false;
+
+    const signal = renderVoiceSignal;
+    const commandId = newCommandId();
+    const fallback = (detail) => {
+      if (signal.aborted || voiceSessionRef.current.stopped) return;
+      logCommand({ command_id: commandId, status: "failed", text: command, source: "hermes", detail: `secours hors ligne : ${detail}` });
+      processCommandRef.current?.(command, true, { offline: true });
+    };
+    setVoicePhase("thinking");
+    setStatus("thinking");
+    logCommand({ command_id: commandId, status: "received", text: command, source: "client" });
+    requestCommandRoute(command, { commandId, context: routeContext(), signal })
+      .then(async (response) => {
+        if (signal.aborted || voiceSessionRef.current.stopped) return;
+        const route = response?.ok ? extractRoute(response.data) : null;
+        if (!route) { fallback(response?.ok ? "route invalide" : `HTTP ${response?.status}`); return; }
+        const outcome = await dispatcherRef.current.dispatch(route, { commandId, text: command });
+        if (outcome.status === "unhandled") fallback(outcome.detail || "route non gérée");
+        else if (outcome.thrown) speak(`Commande non exécutée : ${outcome.detail}`);
+      })
+      .catch((failure) => { if (!isAbortError(failure)) fallback(failure?.message || "routeur injoignable"); });
+    return true;
+  }, [renderVoiceSignal, speakOut, showOnDisplay, routeContext]);
+
   const processCommand = useCallback((command, sessionReady = false, options = {}) => {
     if (!command) return;
     if (!sessionReady) {
@@ -4306,6 +4417,7 @@ function App() {
     if (renderVoiceSignal.aborted) return;
     watchActionConfirmation(command);
     setVoiceMessage("");
+    if (!options.offline && !options.labelsRouted && routeThroughHermes(command)) return;
     let enrichedCommand = command;
     const low = command.toLowerCase();
     const closeCommand = low.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
@@ -4335,9 +4447,10 @@ function App() {
         .then((outcome) => {
           if (voiceSessionRef.current.stopped) return;
           if (!outcome) {
-            processCommandRef.current?.(command, true, { labelsRouted: true });
+            processCommandRef.current?.(command, true, { ...options, labelsRouted: true });
             return;
           }
+          if (outcome.lastPrint) lastLabelPrintRef.current = outcome.lastPrint;
           if (outcome.needsProduct) dlcLabelPendingRef.current = { count: outcome.count };
           showOnDisplay({ type: "message", titre: "ÉTIQUETTES DLC", contenu: outcome.message });
           setText(outcome.message);
@@ -4680,6 +4793,7 @@ function App() {
     confirmPendingEmailAction, resolveEmailOrdinal, runEmailAction, setEmailSenderRule,
     pendingActionPlan, confirmPendingActionPlan, startGuidedEmailCompose,
     renderVoiceSignal, watchActionConfirmation, readOwnDisplay, showOnDisplay, launchNewsBulletin, speakBulletin, answerBulletinQuestion,
+    routeThroughHermes,
   ]);
 
   processCommandRef.current = processCommand;
@@ -5614,6 +5728,406 @@ function App() {
     await resolveIntent(command);
   };
   handleCommandRef.current = handleCommand;
+
+  // ── HERMES : un gestionnaire par route { module, action, params }. Aucun ne relit le texte brut
+  // pour comprendre la demande ; le texte n'est transmis qu'aux services qui en ont besoin comme contenu.
+  const say = (message) => { setStatus("speaking"); setText(message); speakOut(message); };
+  const answerRouted = async (text, route, commandId) => {
+    const signal = renderVoiceSignal;
+    isBusy.current = true;
+    try {
+      await cloudAnswer(text, { signal, route, commandId });
+    } finally {
+      if (signal === voiceSessionRef.current.signal && !signal.aborted) {
+        isBusy.current = false;
+        if (!speakingRef.current) { setStatus("idle"); setVoicePhase("idle"); }
+      }
+    }
+  };
+  const askRouteConfirmation = (question, run, route, commandId) => {
+    pendingRouteConfirmRef.current = { run, route, commandId };
+    say(question);
+    return "awaiting_confirmation";
+  };
+  const ambientVolume = ({ percent, direction }) => {
+    const stored = parseFloat(localStorage.getItem("sirius_ambient_volume") || "0.12");
+    const current = ambientRef.current ? ambientRef.current.volume : (isNaN(stored) ? 0.12 : stored);
+    let next;
+    if (Number.isInteger(percent)) next = Math.min(100, Math.max(0, percent)) / 100;
+    else if (direction === "max") next = 1;
+    else if (direction === "down") next = Math.max(0.02, current - 0.08);
+    else next = Math.min(1, current + 0.12);
+    next = Math.round(next * 100) / 100;
+    localStorage.setItem("sirius_ambient_volume", String(next));
+    if (ambientRef.current) ambientRef.current.volume = next;
+    say(`Volume de l'ambiance réglé à ${Math.round(next * 100)} pour cent.`);
+  };
+  const readAlarm = (fallback = {}) => {
+    try { return { ...fallback, ...(JSON.parse(localStorage.getItem("sirius_reveil")) || {}) }; } catch (e) { return { ...fallback }; }
+  };
+  const homeCommand = async (text, route) => {
+    setStatus("thinking");
+    try {
+      const r = await fetch(`${API}/ha/command`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: String(text || "").slice(0, 300).padEnd(2, "."), route }),
+      });
+      const d = await r.json().catch(() => ({}));
+      const m = d.speech || (r.ok ? "Commande domotique traitée." : "Commande domotique refusée.");
+      say(m);
+      if (d.ok === false && /pas encore connect/.test(m)) setShowKeraunos(true);
+      return d.ok ? "succeeded" : "failed";
+    } catch (e) {
+      say("Le module domotique ne répond pas.");
+      return "failed";
+    }
+  };
+  const routedOutlookAction = async (text, route) => {
+    setStatus("thinking");
+    try {
+      const r = await msFetch(`/outlook/intent`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, keys, route }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { say(d.detail || "Action Outlook impossible."); return "failed"; }
+      if (d.requiresConfirmation) {
+        // Confirmation Graph existante : jeton à usage unique, consommé une seule fois par runOutlookExecute.
+        setOutlookChoice({ intent: d.intent, parameters: d.parameters, token: d.actionToken });
+        say(d.responseText);
+        return "awaiting_confirmation";
+      }
+      runOutlookExecute(d.intent, d.parameters, null);
+      return "accepted";
+    } catch (e) {
+      say("Microsoft Graph injoignable");
+      return "failed";
+    }
+  };
+  const graphLocal = (value) => {
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 19) : null;
+  };
+  const createOutlookEvent = async ({ title, start, end }) => {
+    const from = graphLocal(start);
+    const to = end ? graphLocal(end) : graphLocal(new Date(Date.parse(start) + 3600000).toISOString());
+    if (!from || !to) { say("Horaire du rendez-vous invalide. Rien n'a été créé."); return "failed"; }
+    setStatus("thinking");
+    try {
+      const r = await msFetch(`/outlook/events`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ titre: title, start: from, end: to, tz: "UTC" }),
+      });
+      const d = await r.json().catch(() => ({}));
+      const when = new Date(start);
+      say(r.ok
+        ? `Rendez-vous créé : ${title}, le ${when.toLocaleDateString("fr-FR")} à ${when.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}.`
+        : (d.detail || "Création impossible"));
+      return r.ok ? "succeeded" : "failed";
+    } catch (e) {
+      say("Microsoft Graph injoignable");
+      return "failed";
+    }
+  };
+  const routedChat = (params, { route, commandId, text }) => answerRouted(text, route, commandId);
+
+  routeHandlersRef.current = {
+    "ui.OPEN_MODULE": ({ module }) => (openModuleByName(module) ? "succeeded" : (reportModuleOpenFailure(), "failed")),
+    "ui.CLOSE_MODULE": ({ module }) => {
+      cancelCascadeRef.current();
+      if (module) return executeIntent({ action: "close_module", target: module }) ? "succeeded" : (say("Je ne trouve pas cette fenêtre ouverte."), "failed");
+      const name = closeForegroundWindow();
+      say(name ? `Je ferme ${name}.` : "Aucune fenêtre ouverte à fermer.");
+      return name ? "succeeded" : "failed";
+    },
+    "ui.MINIMIZE_MODULE": ({ module }) => (executeIntent({ action: "minimize_module", target: module }) ? "succeeded" : (say("Je ne trouve pas cette fenêtre à réduire."), "failed")),
+    "ui.MINIMIZE_ALL": () => { executeIntent({ action: "minimize_all" }); return "succeeded"; },
+    "ui.OPEN_CASCADE": ({ filter }) => (openModulesCascade(filter || "") ? "succeeded" : (say("Aucun module ne correspond à cette cascade."), "failed")),
+    "ui.OPEN_SETTINGS": () => { setShowSetup(true); setStatus("idle"); setText("J'ouvre tes réglages. Tu peux modifier ton profil et tes clés."); speakOut("J'ouvre tes réglages."); return "succeeded"; },
+    "ui.READ_DISPLAY": () => { void readOwnDisplay(); },
+    "ui.READ_PANEL": ({ target }) => {
+      if (!readPanelAloud(target || "")) { say("Je ne trouve pas cette fenêtre à lire."); return "failed"; }
+      setStatus("idle");
+      setText(target ? `Lecture de « ${target} ».` : "Lecture de la fenêtre.");
+      return "succeeded";
+    },
+    "ui.GALLERY_BACK": () => { setShowGallery(true); setGalleryNav({ type: "back", seq: Date.now() }); },
+    "ui.GALLERY_FOLDER": ({ folder }) => { setShowGallery(true); setGalleryNav({ type: "folder", q: folder, seq: Date.now() }); },
+
+    "system.SET_MODE": async ({ mode }) => {
+      const d = await setSystemMode(mode, "manual", mode === "normal" ? "" : "activation manuelle");
+      const fallback = { safe: "Mode restreint activé.", frugal: "Mode frugal activé : animations réduites, réponses courtes, appels IA limités.", normal: "Retour au fonctionnement normal." }[mode];
+      say((d && d.responseText) || fallback);
+      return d?.error ? "failed" : "succeeded";
+    },
+    "system.DIAGNOSTIC": async () => { say(await getSystemDiagnostic()); return "succeeded"; },
+    "system.STARTUP_DIAGNOSTIC": () => {
+      const message = explainStartupDiagnostic(window.__siriusStartupDiagnostic);
+      showOnDisplay({ type: "message", titre: "CONTRÔLES DU DÉMARRAGE", contenu: message });
+      speakOut(message);
+      return "succeeded";
+    },
+    "system.VISION": ({ auto }) => {
+      if (sysMode === "safe") { say("Vision indisponible en mode de secours."); return "cancelled"; }
+      setVisionAuto(Boolean(auto));
+      setShowVision(true);
+      say(auto ? "Un instant, j'observe ce que tu me montres." : "Module vision activé. J'observe via la caméra dès que tu l'autorises.");
+      return "succeeded";
+    },
+    "voice.STOP_SPEAKING": () => { executeIntent({ action: "stop_reading" }); return "succeeded"; },
+
+    "ambiance.STOP": () => { if (ambientRef.current) ambientRef.current.pause(); say("Musique d'ambiance coupée."); return "succeeded"; },
+    "ambiance.PLAY": () => { if (ambientRef.current) ambientRef.current.play().catch(() => {}); say("Musique d'ambiance relancée."); },
+    "ambiance.TRACK": ({ track }) => {
+      localStorage.setItem("sirius_ambient_track", track);
+      if (ambientRef.current) { try { ambientRef.current.pause(); ambientRef.current.src = ""; } catch (e) {} }
+      const engine = new AmbientEngine(track);
+      const stored = parseFloat(localStorage.getItem("sirius_ambient_volume") || "0.12");
+      engine.volume = isNaN(stored) ? 0.12 : stored;
+      engine.play().catch(() => {});
+      ambientRef.current = engine;
+      window.__siriusAmbient = engine;
+      say(track === "gregorien" ? "Chant grégorien en ambiance." : "Thème ΣIRIUS en ambiance.");
+    },
+    "ambiance.VOLUME": (params) => { ambientVolume(params); return "succeeded"; },
+
+    "media.SPOTIFY_OPEN": () => { setShowSpotifyWin(true); say("J'ouvre le lecteur Spotify."); return "succeeded"; },
+    "media.SPOTIFY_CLOSE": () => { setShowSpotifyWin(false); say("Lecteur Spotify fermé."); return "succeeded"; },
+    "media.NOW_PLAYING": () => { void fetchNowPlaying(); },
+    "media.PLAY_MUSIC": ({ query, provider }) => {
+      const source = provider || localStorage.getItem("sirius_music_source");
+      if (source === "spotify" || source === "youtube") { void launchMusic(query, source); return; }
+      setMusicChoice(query);
+      say("Spotify ou YouTube ?");
+      return "needs_clarification";
+    },
+    "media.MUSIC_CHOICE": ({ provider }) => {
+      if (!musicChoice) { say("Dis-moi d'abord quelle musique lancer."); return "needs_clarification"; }
+      const query = musicChoice;
+      setMusicChoice(null);
+      void launchMusic(query, provider);
+    },
+    "media.PLATFORM": ({ platform, query }) => { void launchPlatform(platform, query || ""); },
+
+    "info.NEWS_BULLETIN": ({ scope }) => { void launchNewsBulletin({ monde: "international", local: "all" }[scope] || scope || "all"); },
+    "info.NEWS": ({ topic }) => { void launchNews(topic || ""); },
+    "info.NEWS_PANEL": () => { setShowNews(true); say("Voici le panneau d'actualités."); return "succeeded"; },
+    "info.TECH_BULLETIN": () => { void launchTechBulletin(); },
+    "info.WEATHER": ({ city }) => { void launchWeather(city || undefined); },
+    "info.COUNTRY": ({ country, aspect }) => { void launchCountry(country, aspect || ""); },
+    "info.DOCUMENTARY": ({ subject }) => { void launchDocumentary(subject); },
+    "info.WORK_BRIEFING": ({ resume }) => {
+      if (!runBriefingRef.current) { say("Le briefing de travail n'est pas encore prêt."); return "failed"; }
+      if (resume) setShowWorkDossiers(true);
+      void runBriefingRef.current();
+    },
+
+    "maps.OPEN": () => { setAtlasQuery(""); setAtlasRoute(null); setShowAtlas(true); say("J'ouvre ATLAS."); return "succeeded"; },
+    "maps.SHOW_PLACE": ({ place }) => { setAtlasRoute(null); setAtlasQuery(place); setShowAtlas(true); say(`Je te montre ${place} sur la carte.`); return "succeeded"; },
+    "maps.NAVIGATE": ({ to }) => { setAtlasRoute({ from: "", to }); setShowAtlas(true); say(`Itinéraire vers ${to}.`); return "succeeded"; },
+    "maps.ROUTE": ({ from, to }) => { setAtlasRoute({ from, to }); setShowAtlas(true); say(`Itinéraire de ${from} à ${to}.`); return "succeeded"; },
+    "maps.LOCATE": ({ query }) => { setLocusQuery(query); setShowLocus(true); say(`Je localise ${query}.`); return "succeeded"; },
+
+    "web.SEARCH_AGENT": ({ query }) => { void launchWebAgent(query); },
+    "web.OPEN_URL": ({ url }) => { void launchWebBrowser(url); },
+    "web.UNIFIED_SEARCH": ({ query }) => { void launchUnifiedSearch(query); },
+
+    "osint.INVESTIGATE": ({ target }) => {
+      setHeraclesInput(target);
+      setShowHeracles(true);
+      say(`J'ouvre HÉRACLÈS sur ${target}. Utilise-le uniquement dans un cadre légitime et autorisé.`);
+      return "succeeded";
+    },
+    "osint.DOMAIN": ({ domain }) => {
+      setHeraclesInput(domain ? `domain:${domain}` : "");
+      setShowHeracles(true);
+      say(domain ? `Analyse du domaine ${domain} dans HÉRACLÈS.` : "J'ouvre HÉRACLÈS. Quel domaine veux-tu analyser ?");
+      return "succeeded";
+    },
+
+    "creative.IMAGE": ({ prompt }) => { void launchImageTask(prompt); },
+    "creative.IMAGE_EDIT": ({ prompt }) => { void launchImageTask(prompt, true); },
+    "creative.VIDEO": ({ prompt }) => { void launchVideoTask(prompt); },
+    "creative.PLANS": ({ mode, subject }) => {
+      setPlansMode(mode);
+      setPlansPrompt(subject || "");
+      setShowPlans(true);
+      say(subject ? "Très bien, je prépare ces plans." : "J'ouvre PLANS#. Décris-moi le projet.");
+      return "succeeded";
+    },
+    "creative.ARCHITECT": ({ subject }) => {
+      setArchitectPrompt(subject || "");
+      setShowArchitect(true);
+      say(subject ? "Très bien, je dessine cette architecture sous tes yeux." : "J'ouvre l'architecte visuel. Décris-moi les pièces et dis-moi ce que tu veux construire.");
+      return "succeeded";
+    },
+
+    "archives.GALLERY": () => { setGalleryNav(null); setShowGallery(true); say("Voici la galerie."); return "succeeded"; },
+    "archives.SEARCH": ({ query, kind }) => { void launchArchiveSearch(query, kind || ""); },
+    // La suppression pose archiveChoice : rien n'est effacé avant le « oui » de l'utilisateur.
+    "archives.DELETE": async ({ query, kind }) => { await launchArchiveDelete(query, kind || ""); return "awaiting_confirmation"; },
+    "archives.RENAME": ({ target, name }) => { void launchArchiveRename(target, name); },
+
+    "memory.REMEMBER": ({ fact }) => {
+      if (!fact) { say("D'accord. Qu'est-ce que je dois retenir ? Dis par exemple « note ça : ma fille s'appelle Emma »."); return "needs_clarification"; }
+      const next = [...memoryRef.current.filter((f) => f.t.toLowerCase() !== fact.toLowerCase()), { t: fact, d: todayStr() }].slice(-30);
+      saveMemory(next);
+      addPopup({ kind: "memory", titre: "MÉMOIRE ENREGISTRÉE", contenu: fact });
+      say(`C'est noté : ${fact}.`);
+      return "succeeded";
+    },
+    "memory.RECALL": () => {
+      say(memoryRef.current.length
+        ? `Voici ce que je sais sur toi : ${memoryRef.current.map((f) => f.t).join(". ")}.`
+        : "Je ne retiens encore rien sur toi. Dis « note ça dans ta mémoire : … » pour m'apprendre quelque chose.");
+      return "succeeded";
+    },
+    "memory.FORGET_ALL": (params, { route, commandId }) => askRouteConfirmation(
+      "Tu veux vraiment que j'efface toute ma mémoire sur toi ? Dis oui pour confirmer.",
+      () => {
+        saveMemory([]);
+        fetch(`${API}/chat/reset`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId.current }),
+        }).catch(() => {});
+        sessionId.current = "sirius-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        say("C'est fait, j'ai tout effacé. Je ne sais plus rien sur toi.");
+        return "succeeded";
+      },
+      route, commandId,
+    ),
+
+    "mail.BRIEFING": () => { void fetchEmailBriefing(); },
+    "mail.OPEN": ({ provider }) => {
+      if (provider === "outlook") { void launchOutlookMail(); return; }
+      try { window.open("https://mail.google.com", "_blank"); } catch (e) { /* popup bloquée */ }
+      say("J'ouvre ta boîte Gmail dans un nouvel onglet.");
+      return "succeeded";
+    },
+    "mail.READ_ALOUD": ({ provider }) => { void (provider === "gmail" ? readGmailAloud(false) : readMailAloud()); },
+    "mail.SHOW_INBOX": ({ provider }) => { void (provider === "gmail" ? readGmailAloud(true) : launchOutlookMail()); },
+    // runEmailAction garde sa confirmation propre (archiver / supprimer / répondre) via pendingEmailAction.
+    "mail.ACT_ON_MESSAGE": ({ ordinal, operation, reply_text: replyText }) => {
+      const list = lastEmailBriefingRef.current || [];
+      const mail = ordinal <= list.length ? list[ordinal - 1] : null;
+      void runEmailAction(operation, mail, replyText || "");
+      if (!mail) return "failed";
+      return ["archive", "delete", "reply"].includes(operation) ? "awaiting_confirmation" : "accepted";
+    },
+    "mail.SENDER_RULE": ({ email, category }) => { void setEmailSenderRule(email, category); },
+    "mail.COMPOSE": ({ recipient, provider }) => { void startGuidedEmailCompose(recipient || null, provider || ""); },
+    "mail.CONNECT": ({ provider }) => { if (provider === "google") connectGoogle(); else connectOutlook(); },
+    "mail.CONTACTS": ({ provider, query }) => { void (provider === "google" ? launchGoogleContacts(query || "") : launchOutlookContacts(query || "")); },
+    "mail.OUTLOOK_ACTION": (params, { route, text }) => routedOutlookAction(text, route),
+
+    "agenda.OUTLOOK_OPEN": () => { void launchOutlookAgenda(); },
+    "agenda.OUTLOOK_CREATE": (params, { route, commandId }) => {
+      const when = new Date(params.start);
+      return askRouteConfirmation(
+        `Je crée « ${params.title} » dans Outlook le ${when.toLocaleDateString("fr-FR")} à ${when.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}. Tu confirmes ?`,
+        () => createOutlookEvent(params),
+        route, commandId,
+      );
+    },
+    // Agenda ΣIRIUS : le serveur (CHRONOS) applique sa propre confirmation et son anti-doublon.
+    "agenda.*": routedChat,
+
+    "home.*": (params, { route, text }) => homeCommand(text, route),
+
+    "haccp.OPEN": () => { setHaccp({ sujet: "", auto: false }); say("Module HACCP ouvert — hygiène et sécurité alimentaire."); return "succeeded"; },
+    "haccp.ANALYZE": ({ subject }) => { setHaccp({ sujet: subject, auto: true }); say(`Analyse HACCP : ${subject}.`); return "succeeded"; },
+    "haccp.PRINT_DLC": async (params) => {
+      const pending = dlcLabelPendingRef.current;
+      dlcLabelPendingRef.current = null;
+      setText("Étiquette DLC : préparation…");
+      setStatus("thinking");
+      const outcome = await printRoutedDlc(params, { pending });
+      if (outcome.lastPrint) lastLabelPrintRef.current = outcome.lastPrint;
+      if (outcome.needsProduct) dlcLabelPendingRef.current = { count: outcome.count };
+      showOnDisplay({ type: "message", titre: "ÉTIQUETTES DLC", contenu: outcome.message });
+      say(outcome.message);
+      if (outcome.needsProduct) return "needs_clarification";
+      const status = outcome.lastPrint?.status;
+      if (!status) return "failed";
+      return status === "accepted" ? "succeeded" : ["pending", "claimed"].includes(status) ? "accepted" : status === "not_started" ? "failed" : "unknown";
+    },
+    "haccp.*": routedChat,
+
+    "work.*": routedChat,
+    "finance.*": routedChat,
+
+    "business.THEMIS_REPORT": async () => {
+      try {
+        const r = await fetch(`${API}/themis/bilan`);
+        const d = await r.json();
+        say(r.ok && d.speech ? d.speech : "Le bilan financier est indisponible pour le moment.");
+        return r.ok && d.speech ? "succeeded" : "failed";
+      } catch {
+        say("Le module comptable de Thémis est injoignable.");
+        return "failed";
+      }
+    },
+    "business.THEMIS_OPEN": () => { setShowThemis(true); return "succeeded"; },
+    "business.AGORA_PIPELINE": () => { setShowAgora(true); say("Voici ton pipeline commercial AGORA."); return "succeeded"; },
+    "business.AGORA_ADVICE": ({ question }) => { void launchAgora(question || ""); },
+    "business.PROMO": () => { setShowPromo(true); say("J'ouvre le storyboard PROMO#."); return "succeeded"; },
+    "business.TRAILER": () => { setShowTrailer(true); say("J'ouvre le module bande-annonce."); return "succeeded"; },
+    "business.PACKAGER": ({ auto_install: autoInstall }) => { setPackagerAutoInstall(Boolean(autoInstall)); setShowPackager(true); say("J'ouvre le packager."); return "succeeded"; },
+
+    "alarm.SET": ({ hour, minute }) => {
+      const time = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+      localStorage.setItem("sirius_reveil", JSON.stringify({ on: true, time }));
+      localStorage.removeItem("sirius_reveil_last");
+      say(`Réveil matinal réglé à ${hour} heure${hour > 1 ? "s" : ""}${minute ? ` ${minute}` : ""}. Je lancerai les infos du jour, la météo et tes mails à cette heure.`);
+      return "succeeded";
+    },
+    "alarm.ENABLE": () => {
+      const current = readAlarm({ time: "07:30" });
+      localStorage.setItem("sirius_reveil", JSON.stringify({ ...current, on: true }));
+      localStorage.removeItem("sirius_reveil_last");
+      say(`Réveil matinal activé à ${current.time.replace(":", " heures ")}.`);
+      return "succeeded";
+    },
+    "alarm.DISABLE": () => {
+      localStorage.setItem("sirius_reveil", JSON.stringify({ ...readAlarm(), on: false }));
+      say("Réveil matinal désactivé.");
+      return "succeeded";
+    },
+    "alarm.OPEN": () => { setShowReveil(true); say("Voici la configuration du réveil matinal."); return "succeeded"; },
+
+    "assistant.CHAT": routedChat,
+    "assistant.CLARIFY": ({ question }) => { say(question); return "needs_clarification"; },
+    "assistant.DISPLAY_QUESTION": async (params, { text }) => {
+      const dispCtx = window.__siriusDisplayFile;
+      if (!dispCtx) { say("Aucun fichier n'est affiché dans ΣIRIUS Display."); return "failed"; }
+      const dispChat = window.__siriusDisplayChat || [];
+      setStatus("thinking");
+      setText(`ΣIRIUS interroge ${dispCtx.name}…`);
+      try {
+        const r = await fetch(`${API}/display/ask`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: text, context: dispCtx, keys, history: dispChat.slice(-8) }),
+        });
+        const d = await r.json().catch(() => ({}));
+        const msg = r.ok && d.answer ? d.answer : (d.detail || "Je n'arrive pas à interroger le fichier affiché.");
+        if (r.ok && d.answer) {
+          window.__siriusDisplayChat = [...dispChat, { role: "user", content: text }, { role: "assistant", content: msg }].slice(-12);
+        }
+        say(msg);
+        return r.ok && d.answer ? "succeeded" : "failed";
+      } catch {
+        say("Le module d'interrogation du fichier est injoignable.");
+        return "failed";
+      }
+    },
+    "assistant.SET_CONVERSATION_MODE": ({ mode }) => {
+      switchMode(mode);
+      say(mode === "brainstorm"
+        ? "Mode brainstorming activé. Balance ton idée, je vais la challenger comme un associé."
+        : "Fin de la séance. Je repasse en mode assistant classique.");
+      return "succeeded";
+    },
+  };
 
   const sendCommand = useCallback((e) => {
     if (e) e.preventDefault();

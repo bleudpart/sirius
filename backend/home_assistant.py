@@ -33,10 +33,15 @@ class HaToggle(BaseModel):
 
 class HaCommand(BaseModel):
     text: str = Field(min_length=2, max_length=300)
+    route: Optional[dict] = None
 
 
 def _norm(s: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", (s or "").lower()) if unicodedata.category(c) != "Mn")
+
+
+def _tokens(text: str) -> set:
+    return {t for t in re.findall(r"[a-z0-9]+", _norm(text)) if len(t) > 1}
 
 
 STOP = {"allume", "allumes", "allumez", "allumer", "rallume", "eteins", "eteindre", "eteignez", "eteint", "coupe", "desactive", "active", "bascule", "lance", "mets", "met", "regle", "baisse", "monte", "la", "le", "les", "l", "de", "du", "des", "d", "un", "une", "dans", "a", "au", "aux", "sur", "pour", "lumiere", "lumieres", "lampe", "lampes", "plafonnier", "spot", "spots", "led", "leds", "prise", "prises", "interrupteur", "ventilateur", "volet", "volets", "store", "scene", "luminosite", "cent", "pourcent", "moi", "s", "il", "te", "plait", "sirius", "stp", "toute", "toutes", "tout", "tous", "et", "en", "mode", "maison", "ma", "mon", "mes"}
@@ -48,6 +53,19 @@ _DOMAIN_HINTS = [
     (r"volet|store", "cover"),
     (r"scene", "scene"),
 ]
+
+
+def resolve_entities(ents: list, wanted: set, domain: Optional[str] = None) -> list:
+    """Appareils dont le nom recouvre le mieux les mots demandés ; plusieurs résultats = ambiguïté."""
+    pool = [e for e in ents if e["domain"] == domain] if domain else ents
+    pool = pool or ents
+    scored = [(len(e["tokens"] & wanted), e) for e in pool]
+    best = max((score for score, _ in scored), default=0)
+    if best == 0:
+        return []
+    top = [e for score, e in scored if score == best]
+    exact = [e for e in top if e["tokens"] == wanted]
+    return exact if len(exact) == 1 else top
 
 
 def make_ha_router(db):
@@ -170,24 +188,53 @@ def make_ha_router(db):
             dom = eid.split(".")[0]
             if dom in CONTROLLABLE:
                 name = (s.get("attributes", {}) or {}).get("friendly_name") or eid
-                ents.append({"entity_id": eid, "domain": dom, "name": name, "tokens": {t for t in re.findall(r"[a-z0-9]+", _norm(name)) if len(t) > 1}})
+                ents.append({"entity_id": eid, "domain": dom, "name": name, "tokens": _tokens(name)})
         if not ents:
             return {"ok": False, "speech": "Aucun appareil contrôlable détecté sur votre Home Assistant."}
 
-        turn_off = bool(re.search(r"\b(eteins|eteindre|eteignez|eteint|coupe|desactive|ferme)\b", low))
-        bright = re.search(r"(\d{1,3})\s*(?:%|pour ?cent)", low)
-        pct = max(1, min(100, int(bright.group(1)) if bright else 50)) if bright else None
-        target = None
-        for e in ents:
-            toks = e["tokens"]
-            if (not target) or (len(toks) > len(target["tokens"])):
-                target = e
-        if not target:
-            return {"ok": False, "speech": "Je n'ai pas trouvé d'appareil ciblé."}
-        if turn_off:
+        route = body.route
+        if route is not None:
+            from command_router import InvalidRoute, validate_route
+            try:
+                route = validate_route(route)
+            except InvalidRoute:
+                route = None
+            if route is None or route["module"] != "home":
+                return {"ok": False, "speech": "Commande domotique invalide. Aucun appareil modifié."}
+            params = route["params"]
+            if route["action"] == "SCENE":
+                operation, label, domain, pct = "on", params["scene"], "scene", None
+            else:
+                operation, label, domain = params["operation"], params["device"], None
+                pct = params.get("brightness_pct") if operation == "brightness" else None
+                if operation == "brightness" and pct is None:
+                    return {"ok": False, "speech": "Précisez le pourcentage de luminosité. Aucun appareil modifié."}
+            wanted = _tokens(label) - STOP or _tokens(label)
+        else:
+            # Secours hors ligne (client sans HERMES) : grammaire minimale.
+            low = _norm(body.text)
+            bright = re.search(r"(\d{1,3})\s*(?:%|pour ?cent)", low)
+            pct = max(1, min(100, int(bright.group(1)))) if bright else None
+            operation = ("off" if re.search(r"\b(eteins|eteindre|eteignez|eteint|coupe|desactive|ferme)\b", low)
+                         else "brightness" if pct is not None else "on")
+            domain = next((dom for pattern, dom in _DOMAIN_HINTS if re.search(pattern, low)), None)
+            wanted = _tokens(low) - STOP
+            label = body.text
+        matches = resolve_entities(ents, wanted, domain)
+        if not matches:
+            return {"ok": False, "speech": f"Je n'ai trouvé aucun appareil correspondant à « {label} ». Aucun appareil modifié."}
+        if len(matches) > 1:
+            names = ", ".join(e["name"] for e in matches[:5])
+            return {"ok": False, "needs_clarification": True,
+                    "speech": f"Plusieurs appareils correspondent : {names}. Lequel ? Aucun appareil modifié."}
+        target = matches[0]
+        if target["domain"] in ("scene", "script"):
+            await ha_request(doc["base_url"], doc["token"], "POST", f"/api/services/{target['domain']}/turn_on", {"entity_id": target["entity_id"]})
+            return {"ok": True, "speech": f"J'ai activé {target['name']}"}
+        if operation == "off":
             await ha_request(doc["base_url"], doc["token"], "POST", "/api/services/homeassistant/turn_off", {"entity_id": target["entity_id"]})
             return {"ok": True, "speech": f"J'ai éteint {target['name']}"}
-        if pct is not None:
+        if operation == "brightness":
             await ha_request(doc["base_url"], doc["token"], "POST", "/api/services/light/turn_on", {"entity_id": target["entity_id"], "brightness_pct": pct})
             return {"ok": True, "speech": f"J'ai réglé {target['name']} à {pct}%"}
         await ha_request(doc["base_url"], doc["token"], "POST", "/api/services/homeassistant/turn_on", {"entity_id": target["entity_id"]})

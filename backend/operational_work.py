@@ -69,6 +69,59 @@ class ReminderRef(ActionInputs):
     reminder_id: str = Field(pattern=r"^[a-f0-9]{32}$")
 
 
+_NUMBERS = {"un": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7,
+            "huit": 8, "neuf": 9, "dix": 10, "quinze": 15}
+_UNITS = {"minute": "minutes", "heure": "heures", "jour": "jours"}
+
+
+def _clarify(answer):
+    return {"executed": False, "work_sources": [], "work_suggestions": [], "state": "NEEDS_CLARIFICATION", "answer": answer}
+
+
+def parse_operational_command(raw_text):
+    """Grammaire héritée (clients sans HERMES) : texte -> commande work typée, clarification ou None."""
+    text = normalized(raw_text)
+    reminder_match = re.fullmatch(r"rappelle[- ]moi dans (\d{1,4}) (minutes?|heures?|jours?) de (.+)", text)
+    if reminder_match:
+        original_text = re.split(r"\s+de\s+", raw_text, maxsplit=1, flags=re.IGNORECASE)[-1].strip()
+        return {"module": "work", "action": "REMINDER", "params": {
+            "amount": int(reminder_match[1]), "unit": _UNITS[reminder_match[2].rstrip("s")], "text": original_text}}
+    if re.match(r"rappelle[- ]moi\b", text):
+        return _clarify("Précisez un délai, par exemple « Rappelle-moi dans 3 jours de vérifier ce dossier ». "
+                        "Le rappel et son horaire seront à valider. Les récurrences générales ne sont pas encore prises en charge.")
+    if re.fullmatch(r"(?:montre |affiche )?(?:mes resultats de travail|mes parcours a traiter|mes rappels sirius)[.!?]*", text):
+        view = "reminders" if "rappels" in text else "runs" if "parcours" in text else "results"
+        return {"module": "work", "action": "RESULTS", "params": {"view": view}}
+    relative = re.fullmatch(
+        r"prepare la relance de (?:la facture (\S+)|cette facture) avec un suivi dans "
+        r"(\d{1,3}|un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quinze) jours?[.!?]*", text)
+    if relative:
+        params = {"days": int(relative[2]) if relative[2].isdigit() else _NUMBERS[relative[2]]}
+        if relative[1]:
+            params["invoice"] = raw_text.split()[6]
+        return {"module": "work", "action": "FOLLOWUP", "params": params}
+    if "relance" in text and "avec un suivi" in text:
+        return _clarify("Précisez par exemple « Prépare la relance de cette facture avec un suivi dans trois jours ». "
+                        "Le dossier doit être sélectionné ; l'envoi et la date exacte restent à valider.")
+    match = re.fullmatch(r"(suivi|reprends|arrete) parcours ([a-f0-9]{32})[.!?]*", text)
+    if match:
+        op = {"suivi": "status", "reprends": "resume", "arrete": "stop"}[match[1]]
+        return {"module": "work", "action": "RUN", "params": {"op": op, "reference": match[2]}}
+    match = re.fullmatch(r"confirme parcours ([a-f0-9]{32}) etape ([a-z][a-z0-9_-]{0,39}) empreinte ([a-f0-9]{64})[.!?]*", text)
+    if match:
+        return {"module": "work", "action": "RUN_CONFIRM",
+                "params": {"reference": match[1], "step": match[2], "fingerprint": match[3]}}
+    match = re.fullmatch(r"prepare le parcours de relance de la facture (\S+) suivi le (\S+)", text)
+    if match:
+        words = raw_text.split()
+        return {"module": "work", "action": "FOLLOWUP_AT",
+                "params": {"invoice": words[-4], "at": words[-1].replace("z", "Z")}}
+    if text.startswith(("prepare le parcours de relance", "confirme parcours")):
+        return _clarify("Précisez le dossier affiché, la référence exacte de facture et « suivi le » avec une date ISO et décalage UTC. "
+                        "Pour valider, utilisez le bouton À traiter ou la référence complète parcours, étape et empreinte. Un oui seul n'envoie rien.")
+    return None
+
+
 class OperationalWork:
     def __init__(self, db, runs, conversation, *, sender=None, token_reader=None):
         self.db, self.runs, self.conversation = db, runs, conversation
@@ -402,102 +455,87 @@ class OperationalWork:
                                   "missing_info": day["missing_info"]}}
 
     async def handle(self, req, user):
-        text = normalized(req.text)
+        """Chemin hérité : texte analysé une seule fois par `parse_operational_command`, puis exécuté."""
+        command = parse_operational_command(req.text)
+        if command is None or "answer" in command:
+            return command
+        return await self.execute(command, user, req.environment)
+
+    async def execute(self, route, user, environment=None):
+        """Exécute une commande work typée (rappel, suivi, parcours) ; confirmations par empreinte conservées."""
+        action, params = route["action"], route.get("params") or {}
         uid = user["user_id"]
         base = {"executed": False, "work_sources": [], "work_suggestions": []}
-        reminder_match = re.fullmatch(r"rappelle[- ]moi dans (\d{1,4}) (minutes?|heures?|jours?) de (.+)", text)
-        if reminder_match:
-            amount = int(reminder_match[1])
-            multiplier = 60 if reminder_match[2].startswith("minute") else 3600 if reminder_match[2].startswith("heure") else 86400
+        environment = environment or {}
+        if action == "REMINDER":
+            multiplier = {"minutes": 60, "heures": 3600, "jours": 86400}[params["unit"]]
+            amount, text = params["amount"], params["text"].strip()
             if not 1 <= amount * multiplier <= 366 * 86400:
                 return {**base, "state": "NEEDS_CLARIFICATION", "answer": "Indiquez un délai positif inférieur à 367 jours."}
-            original_text = re.split(r"\s+de\s+", req.text, maxsplit=1, flags=re.IGNORECASE)[-1].strip()
-            if len(original_text) > 300:
+            if len(text) > 300:
                 return {**base, "state": "NEEDS_CLARIFICATION", "answer": "Limitez le texte du rappel à 300 caractères."}
             result = await self.start_reminder(uid, ReminderRequest(
-                request_id=uuid.uuid4(), text=original_text,
+                request_id=uuid.uuid4(), text=text,
                 due_at=datetime.now(timezone.utc) + timedelta(seconds=amount * multiplier),
             ))
             return {**base, "state": result["state"], "answer": self.report(result)}
-        if re.match(r"rappelle[- ]moi\b", text):
-            return {**base, "state": "NEEDS_CLARIFICATION", "answer":
-                    "Précisez un délai, par exemple « Rappelle-moi dans 3 jours de vérifier ce dossier ». "
-                    "Le rappel et son horaire seront à valider. Les récurrences générales ne sont pas encore prises en charge."}
-        if re.fullmatch(r"(?:montre |affiche )?(?:mes resultats de travail|mes parcours a traiter|mes rappels sirius)[.!?]*", text):
+        if action == "RESULTS":
             inbox = await self.inbox(uid)
             metric = inbox["metrics"]
             lines = [f"Sur les {metric['examined']} derniers parcours : {metric['completed']} terminés, "
                      f"{metric['waiting']} en attente d'accord, {metric['blocked']} bloqués."]
-            if "rappels" in text:
+            if params["view"] == "reminders":
                 lines.extend(f"{item['text']} — {item['due_at']} — {item['state']}."
                              for item in inbox["reminders"][:10])
                 if not inbox["reminders"]:
                     lines.append("Aucun rappel enregistré dans cet espace.")
-            elif "parcours" in text:
+            elif params["view"] == "runs":
                 lines.extend(f"{item['objective']} — {item['state']} — Suivi parcours {item['id']}"
                              for item in inbox["runs"][:10])
             lines.append("Périmètre : cent derniers parcours communs ; dix éléments détaillés au maximum. "
                          "Temps économisé et livraison non mesurés. Ouvrez À traiter pour les preuves.")
             return {**base, "state": "READ_ONLY", "answer": "\n".join(lines)}
-        relative = re.fullmatch(
-            r"prepare la relance de (?:la facture (\S+)|cette facture) avec un suivi dans "
-            r"(\d{1,3}|un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quinze) jours?[.!?]*", text)
-        if relative:
-            dossier_id = (req.environment or {}).get("work_dossier_id")
+        if action in {"FOLLOWUP", "FOLLOWUP_AT"}:
+            dossier_id = environment.get("work_dossier_id")
+            if action == "FOLLOWUP_AT" and not dossier_id:
+                return {**base, "state": "NEEDS_CLARIFICATION", "answer": "Choisissez le dossier contenant cette facture avant de préparer son parcours."}
             if not isinstance(dossier_id, str) or not 1 <= len(dossier_id) <= 120:
                 return {**base, "state": "NEEDS_CLARIFICATION", "answer": "Choisissez d'abord le dossier de cette facture."}
-            dossier = await self.dossier(uid, dossier_id)
-            if relative[1]:
-                invoice_id = req.text.split()[6]
-            else:
+            invoice_id = params.get("invoice")
+            if action == "FOLLOWUP_AT":
+                try:
+                    body = StartFollowup(request_id=uuid.uuid4(), dossier_id=dossier_id,
+                                         invoice_id=invoice_id, followup_at=params["at"])
+                except ValidationError:
+                    return {**base, "state": "NEEDS_CLARIFICATION",
+                            "answer": "Date de suivi invalide. Précisez une date ISO avec décalage UTC, par exemple 2026-11-02T09:00:00+01:00."}
+                result = await self.start(uid, body)
+                return {**base, "state": result["state"], "answer": self.report(result)}
+            if not invoice_id:
+                dossier = await self.dossier(uid, dossier_id)
                 invoices = [item["id"] for item in dossier.get("sources", []) if item["kind"] == "facture"]
                 if len(invoices) != 1:
                     return {**base, "state": "NEEDS_CLARIFICATION", "answer":
                             "Ce dossier ne désigne pas une facture unique. Précisez « la facture » puis sa référence exacte."}
                 invoice_id = invoices[0]
-            days = int(relative[2]) if relative[2].isdigit() else {
-                "un": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7,
-                "huit": 8, "neuf": 9, "dix": 10, "quinze": 15,
-            }[relative[2]]
+            else:
+                await self.dossier(uid, dossier_id)
+            days = params["days"]
             if not 1 <= days <= 366 or len(invoice_id) > 120:
                 return {**base, "state": "NEEDS_CLARIFICATION", "answer":
                         "Précisez une référence de facture valide et un suivi entre un et 366 jours."}
             result = await self.start(uid, StartFollowup(request_id=uuid.uuid4(), dossier_id=dossier_id,
                 invoice_id=invoice_id, followup_at=datetime.now(timezone.utc) + timedelta(days=days)))
             return {**base, "state": result["state"], "answer": self.report(result)}
-        if "relance" in text and "avec un suivi" in text:
-            return {**base, "state": "NEEDS_CLARIFICATION", "answer":
-                    "Précisez par exemple « Prépare la relance de cette facture avec un suivi dans trois jours ». "
-                    "Le dossier doit être sélectionné ; l'envoi et la date exacte restent à valider."}
-        match = re.fullmatch(r"(suivi|reprends|arrete) parcours ([a-f0-9]{32})[.!?]*", text)
-        if match:
-            verb, identity = match.groups()
-            result = await (self.runs.status(uid, identity) if verb == "suivi" else
-                            self.runs.execute(uid, identity) if verb == "reprends" else self.runs.cancel(uid, identity))
+        if action == "RUN":
+            op, identity = params["op"], params["reference"]
+            result = await (self.runs.status(uid, identity) if op == "status" else
+                            self.runs.execute(uid, identity) if op == "resume" else self.runs.cancel(uid, identity))
             return {**base, "state": result["state"], "answer": self.report(result)}
-        match = re.fullmatch(r"confirme parcours ([a-f0-9]{32}) etape ([a-z][a-z0-9_-]{0,39}) empreinte ([a-f0-9]{64})[.!?]*", text)
-        if match:
-            result = await self.runs.confirm(uid, match[1], match[2], ConfirmIn(fingerprint=match[3], confirm=True))
+        if action == "RUN_CONFIRM":
+            result = await self.runs.confirm(uid, params["reference"], params["step"],
+                                             ConfirmIn(fingerprint=params["fingerprint"], confirm=True))
             return {**base, "state": result["state"], "executed": result["state"] == "COMPLETED", "answer": self.report(result)}
-        match = re.fullmatch(r"prepare le parcours de relance de la facture (\S+) suivi le (\S+)", text)
-        if match:
-            environment = req.environment or {}
-            dossier_id = environment.get("work_dossier_id")
-            if not dossier_id:
-                return {**base, "state": "NEEDS_CLARIFICATION", "answer": "Choisissez le dossier contenant cette facture avant de préparer son parcours."}
-            try:
-                body = StartFollowup(request_id=uuid.uuid4(), dossier_id=dossier_id,
-                                     invoice_id=req.text.split()[-4],
-                                     followup_at=req.text.split()[-1].replace("z", "Z"))
-            except ValidationError:
-                return {**base, "state": "NEEDS_CLARIFICATION",
-                        "answer": "Date de suivi invalide. Précisez une date ISO avec décalage UTC, par exemple 2026-11-02T09:00:00+01:00."}
-            result = await self.start(uid, body)
-            return {**base, "state": result["state"], "answer": self.report(result)}
-        if text.startswith(("prepare le parcours de relance", "confirme parcours")):
-            return {**base, "state": "NEEDS_CLARIFICATION", "answer":
-                    "Précisez le dossier affiché, la référence exacte de facture et « suivi le » avec une date ISO et décalage UTC. "
-                    "Pour valider, utilisez le bouton À traiter ou la référence complète parcours, étape et empreinte. Un oui seul n'envoie rien."}
         return None
 
     @staticmethod
