@@ -1,0 +1,13 @@
+ΣIRIUS 1.0.82 - NOTE DE VERSION
+==============================
+
+Les commandes vocales passent par HERMES, un routeur d'intentions unique.
+Une demande d'étiquette HACCP lance directement l'impression sur la Brother.
+Le port 9100 est testé avant l'impression : si l'imprimante est hors ligne
+ou bloquée par un VPN, ΣIRIUS le signale tout de suite.
+« Réimprime » ne relance jamais une impression dont le résultat est incertain.
+Les actions sensibles (courrier, agenda, oubli de la mémoire) demandent
+toujours une confirmation.
+
+Cette note ne confirme pas à elle seule que les fichiers ont été construits,
+installés, testés ou publiés.
