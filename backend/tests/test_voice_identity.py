@@ -412,6 +412,11 @@ def test_deletion_and_routine_privacy_export_exclude_biometric_vector(api, monke
     assert enroll(client).status_code == 200
     assert PROFILE_COLLECTION in PERSONAL_COLLECTIONS
     assert "sirius_voice_identity_limits" in PERSONAL_COLLECTIONS
+    asyncio.run(db.sirius_command_log.insert_one({
+        "user_id": "one", "command_id": "cmd-12345678", "text": "ouvre haccp",
+        "route": {"module": "ui", "action": "OPEN_MODULE", "params": {"module": "haccp"}},
+        "events": [{"status": "succeeded"}],
+    }))
 
     async def user(request, database):
         return {"user_id": "one"}
@@ -426,6 +431,11 @@ def test_deletion_and_routine_privacy_export_exclude_biometric_vector(api, monke
         data = json.loads(archive.read("sirius-personal-data.json"))
     saved = data["collections"][PROFILE_COLLECTION]
     assert saved[0]["consent"] is True and "embedding" not in saved[0]
+    assert data["collections"]["sirius_command_log"] == [{
+        "user_id": "one", "command_id": "cmd-12345678", "text": "ouvre haccp",
+        "route": {"module": "ui", "action": "OPEN_MODULE", "params": {"module": "haccp"}},
+        "events": [{"status": "succeeded"}],
+    }]
 
 
 def test_operator_installed_real_model_smoke():

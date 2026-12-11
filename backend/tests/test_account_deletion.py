@@ -127,6 +127,22 @@ def test_finalize_erases_initiative_preferences_only_for_reviewed_account(review
         assert asyncio.run(reviewed_account[name].count_documents({"user_id": "other"})) == 1
 
 
+def test_finalize_erases_human_command_log_only_for_reviewed_account(reviewed_account):
+    db = reviewed_account
+    for uid in ("client", "other"):
+        asyncio.run(db.sirius_command_log.insert_one({
+            "user_id": uid, "command_id": f"cmd-{uid}", "text": "imprime une étiquette",
+            "route": {"module": "haccp", "action": "PRINT_DLC", "params": {}},
+            "events": [{"status": "succeeded"}],
+        }))
+
+    plan = asyncio.run(deletion_plan(db, "client"))
+    assert plan["collections"]["sirius_command_log"] == 1
+    assert asyncio.run(finalize_account_deletion(db, user_id="client", review=approved()))["account_deleted"]
+    assert asyncio.run(db.sirius_command_log.count_documents({"user_id": "client"})) == 0
+    assert asyncio.run(db.sirius_command_log.count_documents({"user_id": "other"})) == 1
+
+
 def test_finalize_erases_budget_and_lab_only_for_reviewed_account(reviewed_account):
     names = ("sirius_budget_analyses", "sirius_budget_decisions", "sirius_lab_runs", "sirius_shadow_settings")
     for name in names:

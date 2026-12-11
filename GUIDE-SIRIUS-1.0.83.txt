@@ -1,0 +1,15 @@
+ΣIRIUS 1.0.83 - NOTE DE VERSION
+==============================
+
+Les demandes vocales d'étiquettes utilisent l'impression Brother du téléphone
+Android et attendent une confirmation réelle de l'envoi. Une demande en attente
+n'est plus annoncée comme imprimée.
+
+Les confirmations vocales de fermeture de fenêtre sont lues jusqu'à 20 % plus
+vite. Une synthèse distante trop lente passe à la voix locale.
+
+Le journal HERMES est inclus dans l'export des données personnelles et supprimé
+avec le compte après validation de la demande d'effacement.
+
+Cette note ne confirme pas à elle seule que les fichiers ont été construits,
+installés, testés ou publiés.
