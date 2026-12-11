@@ -1141,7 +1141,7 @@ test("close the window targets the visible journal without asking the assistant"
   jest.spyOn(journal, "getClientRects").mockReturnValue([{}]);
   await send("ferme la fenêtre");
   expect(host.querySelector('[data-testid="sirius-journal-panel"]')).toBeNull();
-  expect(speakFr).toHaveBeenCalledWith(expect.stringContaining("Je ferme"), expect.anything());
+  expect(speakFr).toHaveBeenCalledWith(expect.stringContaining("Je ferme"), expect.objectContaining({ quick: true }));
   expect(global.fetch.mock.calls.filter(([url]) => /\/(?:intent|chat)(?:\/stream)?$/.test(String(url)))).toHaveLength(0);
 });
 
@@ -2654,6 +2654,19 @@ test("routeur HERMES indisponible : la grammaire hors ligne prend le relais", as
   await flush();
   expect(host.querySelector('[data-testid="workspace-HeraclesPanel"]')?.getAttribute("data-input")).toBe("domain:example.com");
   expect(logged().some((event) => event.status === "failed" && /secours hors ligne/.test(event.detail))).toBe(true);
+});
+
+test("HERMES confirme rapidement la fermeture d'une fenêtre", async () => {
+  routeWith([{ module: "ui", action: "CLOSE_MODULE", params: {} }]);
+  await mount();
+  await act(async () => window.dispatchEvent(new Event("sirius-journal-open")));
+  const journal = host.querySelector('[data-testid="sirius-journal-panel"]');
+  jest.spyOn(journal, "getClientRects").mockReturnValue([{}]);
+  await send("ferme la fenêtre");
+  await flush();
+  expect(host.querySelector('[data-testid="sirius-journal-panel"]')).toBeNull();
+  expect(speakFr).toHaveBeenCalledWith(expect.stringContaining("Je ferme"), expect.objectContaining({ quick: true }));
+  expect(logged().at(-1)).toMatchObject({ status: "succeeded", route: { module: "ui", action: "CLOSE_MODULE" } });
 });
 
 test("« réimprime » est un réflexe local qui ne relance jamais d'impression", async () => {

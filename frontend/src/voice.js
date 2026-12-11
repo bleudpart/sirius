@@ -429,12 +429,16 @@ function speechCallbacks(seq, onstart, onend) {
 
 // Réglages d'une prise de parole « assistant » : partagés par speakFr et la lecture en série du bulletin,
 // pour que la voix, le genre et le débit choisis restent identiques quel que soit le chemin.
-function speechParams(raw, cfg) {
+const CONFIRMATION_SPEED = 1.2;
+const CONFIRMATION_TTS_TIMEOUT_MS = 2500;
+
+function speechParams(raw, cfg, quick = false) {
   const urgent = isUrgent(raw); // détecté avant nettoyage (les « ! » comptent)
   const message = cleanTextForSpeech(raw);
   const night = isNight();
   let rate = Math.max(0.5, Math.min(2, urgent ? cfg.rate + 0.13 : cfg.rate));
   if (night) rate = Math.max(0.5, rate * 0.87);
+  if (quick) rate = Math.min(2, rate * CONFIRMATION_SPEED);
   const volume = night ? 0.72 : 1;
   const browserVoice = isBrowserVoice(cfg.name);
   const fem = FEMALE.test(cfg.name);
@@ -463,10 +467,10 @@ function claimSpeech(replaced = true) {
 }
 const publishPhase = (phase) => window.dispatchEvent(new CustomEvent("sirius-voice-phase", { detail: phase }));
 
-export function speakFr(message, { onpending, onstart, onend } = {}) {
+export function speakFr(message, { onpending, onstart, onend, quick = false } = {}) {
   if (!message) { (onend || (() => {}))(); return; }
   const cfg = loadVoiceConfig();
-  const params = speechParams(message, cfg);
+  const params = speechParams(message, cfg, quick);
   if (!params.message) { (onend || (() => {}))(); return; }
   const { rate, volume, browserPitch, gender, remote } = params;
   message = params.message;
@@ -478,7 +482,12 @@ export function speakFr(message, { onpending, onstart, onend } = {}) {
     speakBrowser(message, { rate, pitch: browserPitch, volume, gender, onstart, onend });
     return;
   }
-  speakRemote(message, { ...remote, volume, onstart, onend }, seq).then((ok) => {
+  const confirmation = quick ? {
+    timeoutMs: CONFIRMATION_TTS_TIMEOUT_MS,
+    // Gemini ne reçoit pas de débit de synthèse : on accélère le WAV, pas la hauteur.
+    playbackRate: isGeminiRoute(remote.voice) ? CONFIRMATION_SPEED : 1,
+  } : {};
+  speakRemote(message, { ...remote, ...confirmation, volume, onstart, onend }, seq).then((ok) => {
     if (!ok && seq === speakSeq) speakBrowser(message, { rate, pitch: browserPitch, volume, gender, onstart, onend });
   });
 }

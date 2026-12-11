@@ -733,6 +733,9 @@ un conteur français masculin local, avec débit posé (0,90) et hauteur douce (
 Il utilise une voix française installée sur l'appareil, pas une voix clonée ni un
 nouveau moteur ; le timbre dépend des voix disponibles. Les autres profils restent
 sélectionnables et ce profil peut devenir la voix générale de ΣIRIUS.
+Les confirmations de fenêtre comme « Je ferme Atlas » sont lues jusqu'à 20 %
+plus vite. Si la synthèse en ligne prend plus de 2,5 secondes, elles passent à
+la voix locale. Ce mode rapide ne modifie ni les conversations ni les briefings.
 La lecture des modules se demande à la voix, par exemple « ΣIRIUS, lis ODYSSEIA » :
 aucune pastille « Oui, lis-le / Non » ni mini-écoute supplémentaire sur Windows,
 portable, navigateur ou Android. Dans ODYSSEIA, la citation sélectionnée ou le

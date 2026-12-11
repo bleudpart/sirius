@@ -269,7 +269,7 @@ function App() {
   const startInterruptListenerRef = useRef(() => {});
   const stopInterruptListenerRef = useRef(() => {});
 
-  const speakOut = useCallback((message) => {
+  const speakOut = useCallback((message, { quick = false } = {}) => {
     if (voiceSessionRef.current.stopped || renderVoiceSignal.aborted) return;
     const signal = renderVoiceSignal;
     if (!message) {
@@ -291,6 +291,7 @@ function App() {
     window._siriusTTSTimer = setTimeout(finishTimedOutSpeech, 30000);
 
     speakFr(message, {
+      ...(quick ? { quick: true } : {}),
       onpending: () => {
         if (!signal.aborted) {
           speakingRef.current = true;
@@ -332,7 +333,7 @@ function App() {
   const executeIntentImpl = (d) => {
     const act = d.action;
     const target = typeof d.target === "string" ? d.target.toLowerCase().trim() : "";
-    const confirm = (msg) => { setStatus("speaking"); setText(msg); speakOut(msg); };
+    const confirm = (msg, options) => { setStatus("speaking"); setText(msg); speakOut(msg, options); };
     const norm = (s) => (s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     if (act === "minimize_all") {
       cancelCascadeRef.current();
@@ -391,7 +392,7 @@ function App() {
         setActiveWorkModule, setShowPlans, setShowPhoto3D, setShowConnections, setShowReveil, setShowEnterprise, setShowWorkDossiers, setShowSportCoach, setShowVoiceProfile,
         setShowCartographie,
       });
-      if (controller.close(target)) { confirm(d.say || "Fenêtre fermée."); return true; }
+      if (controller.close(target)) { confirm(d.say || "Fenêtre fermée.", { quick: true }); return true; }
       return false;
     }
     if (act === "minimize_module" && target) {
@@ -4292,7 +4293,7 @@ function App() {
       const recent = lastActionCommandRef.current;
       const command = Date.now() - recent.at < 6000 ? recent.command : "";
       const msg = windowChangeConfirmation(command, previous, next);
-      if (msg) speakOut(msg);
+      if (msg) speakOut(msg, { quick: true });
     });
   }, [booting, speakOut]);
 
@@ -4476,7 +4477,7 @@ function App() {
       const message = name ? `Je ferme ${name}.` : "Aucune fenêtre ouverte à fermer.";
       setText(message);
       setStatus("speaking");
-      speakOut(message);
+      speakOut(message, { quick: true });
       return;
     }
 
@@ -5731,7 +5732,7 @@ function App() {
 
   // ── HERMES : un gestionnaire par route { module, action, params }. Aucun ne relit le texte brut
   // pour comprendre la demande ; le texte n'est transmis qu'aux services qui en ont besoin comme contenu.
-  const say = (message) => { setStatus("speaking"); setText(message); speakOut(message); };
+  const say = (message, options) => { setStatus("speaking"); setText(message); speakOut(message, options); };
   const answerRouted = async (text, route, commandId) => {
     const signal = renderVoiceSignal;
     isBusy.current = true;
@@ -5835,9 +5836,9 @@ function App() {
     "ui.OPEN_MODULE": ({ module }) => (openModuleByName(module) ? "succeeded" : (reportModuleOpenFailure(), "failed")),
     "ui.CLOSE_MODULE": ({ module }) => {
       cancelCascadeRef.current();
-      if (module) return executeIntent({ action: "close_module", target: module }) ? "succeeded" : (say("Je ne trouve pas cette fenêtre ouverte."), "failed");
+      if (module) return executeIntent({ action: "close_module", target: module }) ? "succeeded" : (say("Je ne trouve pas cette fenêtre ouverte.", { quick: true }), "failed");
       const name = closeForegroundWindow();
-      say(name ? `Je ferme ${name}.` : "Aucune fenêtre ouverte à fermer.");
+      say(name ? `Je ferme ${name}.` : "Aucune fenêtre ouverte à fermer.", { quick: true });
       return name ? "succeeded" : "failed";
     },
     "ui.MINIMIZE_MODULE": ({ module }) => (executeIntent({ action: "minimize_module", target: module }) ? "succeeded" : (say("Je ne trouve pas cette fenêtre à réduire."), "failed")),

@@ -368,6 +368,46 @@ test.each(["android", "web"])("%s Gemini WAV plays once and ends once without na
   expect(speakNative).not.toHaveBeenCalled();
 });
 
+test("Gemini accélère seulement la lecture des confirmations, sans changer le timbre", async () => {
+  const audio = { play: jest.fn().mockResolvedValue(), pause: jest.fn() };
+  global.Audio = jest.fn(() => audio);
+  global.fetch.mockResolvedValue({ ok: true, json: async () => ({ audio_base64: "wav-data" }) });
+  speakFr("Je ferme Atlas.", { quick: true });
+  await flush();
+  expect(audio.playbackRate).toBeCloseTo(1.2);
+  expect(audio.preservesPitch).toBe(true);
+
+  speakFr("Voici ton briefing.");
+  await flush();
+  expect(audio.playbackRate).toBe(1);
+});
+
+test("une confirmation distante trop lente passe une seule fois à la voix locale Android", async () => {
+  jest.useFakeTimers();
+  const afternoon = new Date(clock);
+  afternoon.setDate(afternoon.getDate() + 1);
+  afternoon.setHours(14, 0, 0, 0);
+  jest.setSystemTime(afternoon);
+  global.fetch.mockImplementation((_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+  }));
+  jest.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    speakFr("Je ferme Atlas.", { quick: true });
+    const [, { signal }] = global.fetch.mock.calls[0];
+    jest.advanceTimersByTime(2499);
+    expect(speakNative).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    await flush();
+    expect(signal.aborted).toBe(true);
+    expect(speakNative).toHaveBeenCalledTimes(1);
+    expect(speakNative).toHaveBeenCalledWith(expect.stringContaining("Atlas"), expect.objectContaining({ rate: 1.2 }));
+  } finally {
+    cancelSpeech();
+    jest.useRealTimers();
+  }
+});
+
 test("desktop Google and character profiles remain distinct from Gemini", async () => {
   Capacitor.getPlatform.mockReturnValue("web");
   speakFr("Bonjour");
