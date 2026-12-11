@@ -506,6 +506,17 @@ les permissions, le relais, les migrations et le parcours de deconditionnement.
 Un essai camera/IA/imprimante reel et une validation PMS restent necessaires
 avant usage en service.
 
+## Imprimer une étiquette de préparation à la voix
+
+Dans l'application Android ΣIRIUS, active la Brother dans HACCP → Préparation
+→ Imprimante. Dis par exemple « Imprime une étiquette DLC pour la sauce tomate »
+si cette préparation figure dans la mise en place. La commande vocale utilise
+l'impression directe du téléphone ; si la Brother n'est pas accessible, elle
+ne bascule pas sur un relais et indique si une fiche a déjà été enregistrée.
+Sur le Web ou Windows, une demande en attente sur un relais n'est pas un
+envoi confirmé. Dans tous les cas, vérifie le papier et la fiche avant de
+relancer : « réimprime » ne renvoie pas automatiquement l'étiquette.
+
 ## Compteurs quotidiens, a la voix ou au clavier
 
 Exemples de demandes a Sirius :

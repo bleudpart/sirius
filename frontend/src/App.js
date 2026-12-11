@@ -6047,9 +6047,9 @@ function App() {
       showOnDisplay({ type: "message", titre: "ÉTIQUETTES DLC", contenu: outcome.message });
       say(outcome.message);
       if (outcome.needsProduct) return "needs_clarification";
-      const status = outcome.lastPrint?.status;
-      if (!status) return "failed";
-      return status === "accepted" ? "succeeded" : ["pending", "claimed"].includes(status) ? "accepted" : status === "not_started" ? "failed" : "unknown";
+      if (!outcome.lastPrint) return "failed";
+      const { status, transport } = outcome.lastPrint;
+      return { status: outcome.status, detail: outcome.detail || `impression ${transport || "non attribuée"} : ${status}` };
     },
     "haccp.*": routedChat,
 

@@ -3,7 +3,8 @@
 import { API_BASE_URL } from "./lib/api";
 import { loadApiKeys } from "./apiKeyStorage";
 import { checkHaccpResponse, haccpFetch } from "./haccpRequest";
-import { printHaccpLabel } from "./HaccpPrinter";
+import { haccpPrintRequest, haccpPrintStatus, printHaccpLabel } from "./HaccpPrinter";
+import { isAndroidHaccp, printAndroidLabel } from "./nativeHaccpPrinter";
 
 export const MAX_VOICE_LABELS = 10;
 const PMS_CONDITIONS = "Voir les conditions du PMS en vigueur";
@@ -114,6 +115,13 @@ function ruleFor(list, name) {
 }
 
 const plural = (count, word) => `${count} ${word}${count > 1 ? "s" : ""}`;
+const QUEUE_STATUSES = new Set(["pending", "claimed"]);
+const RELAY_TRANSPORTS = new Set(["windows", "linux"]);
+
+function printVoiceLabel(labelId, operation) {
+  if (isAndroidHaccp()) return printAndroidLabel(labelId, haccpPrintRequest, operation);
+  return printHaccpLabel(labelId, operation);
+}
 
 // Mise en place du restaurant actif : { restaurant, list, names } ou { message } si l'impression est impossible.
 export async function loadVoiceLabelContext() {
@@ -148,7 +156,7 @@ export async function routeVoiceLabel(text, names, awaitingProduct = false) {
 
 // Retourne null si ce n'est pas une demande d'étiquette DLC (la conversation continue normalement),
 // sinon { message, needsProduct?, count } à prononcer.
-export async function handleVoiceLabelCommand(text, { pending = null, route = routeVoiceLabel, print = printHaccpLabel } = {}) {
+export async function handleVoiceLabelCommand(text, { pending = null, route = routeVoiceLabel, print = printVoiceLabel } = {}) {
   if (!pending && !mentionsLabel(text)) return null;
   let context = null;
   let contextError = null;
@@ -170,7 +178,7 @@ export async function handleVoiceLabelCommand(text, { pending = null, route = ro
 }
 
 // Retourne { message, needsProduct?, count } : message est prononcé par ΣIRIUS.
-export async function printVoiceDlcLabels({ count = 1, product = "" }, { print = printHaccpLabel, context = null } = {}) {
+export async function printVoiceDlcLabels({ count = 1, product = "" }, { print = printVoiceLabel, context = null } = {}) {
   const total = Number.isSafeInteger(count) && count > 0 ? count : 1;
   if (total > MAX_VOICE_LABELS) {
     return { message: `Je limite à ${MAX_VOICE_LABELS} étiquettes par commande vocale. Redis un nombre plus petit.` };
@@ -195,9 +203,13 @@ export async function printVoiceDlcLabels({ count = 1, product = "" }, { print =
     return { message: `La règle de conservation de ${name} n’est pas validée. Vérifie-la dans HACCP, onglet Préparation.` };
   }
   const now = currentParisTime();
-  let printed = 0;
+  const native = isAndroidHaccp();
+  let confirmed = 0;
+  let queued = 0;
   let dlc = "";
   let lastPrint = null;
+  const progress = (saved) => `${plural(saved, "fiche")} enregistrée${saved > 1 ? "s" : ""}, ${plural(confirmed, "envoi")} confirmé${confirmed > 1 ? "s" : ""}.`
+    + (queued ? ` ${plural(queued, "demande")} en attente de confirmation du relais.` : "");
   for (let index = 0; index < total; index += 1) {
     const record = await readJson(`${API_BASE_URL}/haccp/preparations`, {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -216,34 +228,53 @@ export async function printVoiceDlcLabels({ count = 1, product = "" }, { print =
     try {
       job = await print(record.id, "preparation");
     } catch (failure) {
-      lastPrint = { labelId: record.id, product: name, dlc, status: failure.noPrintStarted ? "not_started" : "uncertain" };
-      const saved = `${plural(index + 1, "fiche")} enregistrée${index ? "s" : ""}, ${plural(printed, "étiquette")} envoyée${printed > 1 ? "s" : ""}.`;
-      if (/^Configurez d.abord un poste d.impression/.test(failure.message)) {
-        return { lastPrint, message: `${saved} Aucune imprimante n’est configurée : règle-la dans HACCP, Préparation, Imprimante.` };
+      const noRelay = !native && /^Configurez d.abord un poste d.impression/.test(failure.message);
+      const notStarted = failure.noPrintStarted || noRelay;
+      lastPrint = { labelId: record.id, product: name, dlc, status: notStarted ? "not_started" : "uncertain" };
+      const saved = progress(index + 1);
+      if (noRelay) {
+        return { lastPrint, status: "failed", message: `${saved} Aucun relais d’impression n’est configuré : règle-le dans HACCP, Préparation, Imprimante.` };
       }
-      return { lastPrint, message: `${saved} ${failure.message} ${failure.noPrintStarted ? "Aucune étiquette n’est partie." : "Vérifie le papier avant de relancer."}` };
-    }
-    const status = typeof job?.status === "string" ? job.status : "unknown";
-    lastPrint = { labelId: record.id, product: name, dlc, status };
-    if (!SENT_STATUSES.has(status)) {
       return {
-        lastPrint,
-        message: `${plural(printed, "étiquette")} confirmée${printed > 1 ? "s" : ""}. Impression de ${name} incertaine : vérifie le papier ; je ne relance rien automatiquement.`,
+        lastPrint, status: notStarted ? "failed" : "unknown",
+        message: `${saved} ${failure.message} ${notStarted ? "Cette étiquette n’a pas été envoyée." : "Vérifie le papier avant de relancer."}`,
       };
     }
-    printed += 1;
+    const status = typeof job?.status === "string" ? job.status : "unknown";
+    const transport = job?.transport;
+    lastPrint = { labelId: record.id, product: name, dlc, status, transport };
+    if (native && transport !== "android") {
+      return {
+        lastPrint: { ...lastPrint, status: "unknown" }, status: "unknown",
+        message: `${progress(index + 1)} Impression directe Brother non confirmée. Vérifie le registre et le papier avant de relancer.`,
+      };
+    }
+    if (status === "accepted") confirmed += 1;
+    else if (!native && RELAY_TRANSPORTS.has(transport) && QUEUE_STATUSES.has(status)) queued += 1;
+    else {
+      const state = status === "cancelled" ? "Impression annulée"
+        : QUEUE_STATUSES.has(status) && transport ? haccpPrintStatus(status, transport) : "Impression incertaine";
+      const detail = typeof job?.detail === "string" && job.detail ? ` ${job.detail}` : "";
+      return {
+        lastPrint, status: status === "cancelled" ? "cancelled" : "unknown",
+        message: `${progress(index + 1)} ${state}.${detail} Vérifie le papier ; je ne relance rien automatiquement.`,
+      };
+    }
+  }
+  if (queued) {
+    return {
+      lastPrint, status: "accepted", detail: `${queued} en attente du relais, ${confirmed} envois confirmés`,
+      message: `${plural(queued, "demande")} pour ${name}, DLC ${spokenDlc(dlc)}, en attente de confirmation du relais d’impression. ${plural(confirmed, "envoi")} confirmé${confirmed > 1 ? "s" : ""}. Ne relance pas ces étiquettes.`,
+    };
   }
   return {
-    lastPrint,
-    message: `C’est parti : ${plural(printed, "étiquette")} ${name}, DLC ${spokenDlc(dlc)}. Vérifie la sortie papier.`,
+    lastPrint, status: "succeeded",
+    message: `Envoi confirmé : ${plural(confirmed, "étiquette")} ${name}, DLC ${spokenDlc(dlc)}. Vérifie la sortie papier.`,
   };
 }
 
-// Statuts d'un job : "accepted" est confirmé par l'imprimante ; "pending"/"claimed" sont en file d'attente.
-const SENT_STATUSES = new Set(["accepted", "pending", "claimed"]);
-
 // Route HERMES haccp.PRINT_DLC : paramètres déjà typés, aucune nouvelle analyse de la phrase.
-export async function printRoutedDlc({ produit = "", quantite = null } = {}, { pending = null, print = printHaccpLabel, context = null } = {}) {
+export async function printRoutedDlc({ produit = "", quantite = null } = {}, { pending = null, print = printVoiceLabel, context = null } = {}) {
   if (quantite !== null && quantite !== undefined && (!Number.isSafeInteger(quantite) || quantite < 1 || quantite > MAX_VOICE_LABELS)) {
     return { message: `Je ne peux imprimer qu’entre 1 et ${MAX_VOICE_LABELS} étiquettes par commande vocale. Aucune étiquette n’a été imprimée.` };
   }
@@ -257,15 +288,15 @@ export function reprintDecision(lastPrint) {
   if (!lastPrint) {
     return { status: "cancelled", message: "Je n’ai aucune étiquette récente à réimprimer dans cette session. Aucune impression lancée." };
   }
-  const subject = `La dernière étiquette ${lastPrint.product}${lastPrint.dlc ? `, DLC ${spokenDlc(lastPrint.dlc)}` : ""}`;
+  const label = `${lastPrint.product}${lastPrint.dlc ? `, DLC ${spokenDlc(lastPrint.dlc)}` : ""}`;
   if (lastPrint.status === "not_started") {
-    return { status: "cancelled", message: `${subject} n’est jamais partie. Corrige l’imprimante puis redemande l’étiquette ; je ne relance rien seul.` };
+    return { status: "cancelled", message: `La dernière étiquette ${label} n’est jamais partie. Vérifie l’imprimante et la fiche déjà enregistrée ; je ne relance rien seul.` };
   }
   if (lastPrint.status !== "accepted") {
-    return { status: "cancelled", message: `${subject} a un statut incertain. Vérifie d’abord la sortie papier : je ne relance pas une impression à l’aveugle.` };
+    return { status: "cancelled", message: `La dernière étiquette ${label} a un statut incertain. Vérifie d’abord la sortie papier : je ne relance pas une impression à l’aveugle.` };
   }
   return {
     status: "cancelled",
-    message: `${subject} est confirmée par l’imprimante. Une copie à l’identique n’est pas encore possible à la voix, et une nouvelle fiche changerait la DLC : aucune impression lancée.`,
+    message: `L’envoi de la dernière étiquette ${label} a été confirmé ; vérifie la sortie papier. Une copie à l’identique n’est pas encore possible à la voix, et une nouvelle fiche changerait la DLC : aucune impression lancée.`,
   };
 }
