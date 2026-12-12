@@ -2,7 +2,7 @@
 
 
 import { lazy, Suspense, useEffect, useRef, useState, useCallback, useMemo } from "react";
-import { Mic, MicOff, Clock, Cpu, Wifi, MapPin, Calendar, X, Check, Leaf, Settings2, Brain, Music, Repeat, RotateCcw, BarChart3, Workflow, Ruler, FolderOpen, Code2, Database, Sparkles, Eye, Landmark, Library, Orbit, Monitor, ShieldCheck, Radar, ShieldAlert, Camera, Crop, ImageDown, Fingerprint, Zap, Package, Clapperboard, Grip, Radio, Wrench, FileCode, History, Maximize, Minimize, KeyRound, Home as HomeIcon, BadgeInfo, CircleHelp, Globe2, Hammer, TrendingUp, Newspaper, Scale, Flame, BookOpen, Sigma, AlarmClock, Power, Boxes, Link2, Building2, Activity, Mail, UserRound } from "lucide-react";
+import { Mic, MicOff, Clock, Cpu, Wifi, MapPin, Calendar, X, Check, Leaf, Settings2, Brain, Music, Repeat, RotateCcw, BarChart3, Workflow, Ruler, FolderOpen, Code2, Database, Sparkles, Eye, Landmark, Library, Orbit, Monitor, ShieldCheck, Radar, ShieldAlert, Camera, Crop, ImageDown, Fingerprint, Zap, Package, Clapperboard, Grip, Radio, Wrench, FileCode, History, Maximize, Minimize, KeyRound, Home as HomeIcon, BadgeInfo, CircleHelp, Globe2, Hammer, TrendingUp, Newspaper, Scale, Flame, BookOpen, Sigma, AlarmClock, Power, Boxes, Link2, Building2, Activity, Mail, UserRound, ScanFace } from "lucide-react";
 import {
   ArchitectPanel, SpectatorView, FilesPanel, DevCompanion, ZeusCortex, SiriusPrime, OracleDivin,
   PantheonSystem, NexusCeleste, SiriusDisplay, EuropeanaViewer, HaccpModule, KeysStatus, KeraunosPanel,
@@ -101,6 +101,7 @@ import { APP_RELEASE, APP_VERSION } from "@/version";
 import ProviderLogo from "@/components/ProviderLogo";
 import { parseMemorizeCommand } from "@/memoryCommand";
 import LanguageSwitcher from "@/i18n/LanguageSwitcher";
+import { PORTRAIT_SCREEN_URL, portraitCommand, portraitPhase, usePortraitBroadcast } from "@/portraitRemote";
 
 const SiriusAvatar = lazy(() => import("@/components/SiriusAvatar"));
 
@@ -237,6 +238,16 @@ function App() {
     return () => clearTimeout(timer);
   }, [voiceValidation]);
   const [showVoiceDiagnostic, setShowVoiceDiagnostic] = useState(false);
+  const [showAvatar, setShowAvatar] = useState(false);
+  const avatarToggleRef = useRef(null);
+  const avatarCloseRef = useRef(null);
+  useEffect(() => {
+    if (showAvatar) avatarCloseRef.current?.focus();
+  }, [showAvatar]);
+  const closeAvatar = useCallback(() => {
+    setShowAvatar(false);
+    avatarToggleRef.current?.focus();
+  }, []);
   const [androidRecognition, setAndroidRecognition] = useState(() =>
     localStorage.getItem("sirius_android_stt") === "native" ? "native" : "server");
   const androidRecognitionRef = useRef(androidRecognition);
@@ -1084,6 +1095,14 @@ function App() {
   const [showNummarius, setShowNummarius] = useState(false);
   const auth = useAuth() || {};
   const authUser = auth.user;
+  const portraitOwner = !isAndroidNative && authUser?.role !== "demo" ? authUser?.user_id || authUser?.id : null;
+  const [portraitShareUser, setPortraitShareUser] = useState("");
+  const sharePortrait = Boolean(portraitOwner && portraitShareUser === portraitOwner);
+  const avatarPhase = portraitPhase(voicePhase);
+  const portraitBroadcast = usePortraitBroadcast(sharePortrait ? avatarPhase : "off", portraitOwner);
+  useEffect(() => {
+    setPortraitShareUser("");
+  }, [portraitOwner]);
   const haccpPrinterRelay = useHaccpPrinterRelay(authUser?.user_id || authUser?.id || authUser?.email);
   const haccpRelevePrintRelay = useHaccpRelevePrintRelay(authUser?.user_id || authUser?.id || authUser?.email);
   const [showNativeAutomation, setShowNativeAutomation] = useState(false);
@@ -4418,8 +4437,22 @@ function App() {
       return;
     }
     if (renderVoiceSignal.aborted) return;
-    watchActionConfirmation(command);
     setVoiceMessage("");
+    const portrait = portraitCommand(command);
+    if (portrait) {
+      setVoicePhase("idle");
+      setStatus("idle");
+      if (portrait.remote) {
+        if (portraitOwner) setPortraitShareUser(portrait.visible ? portraitOwner : "");
+        else setVoiceMessage("Activez l’écran déporté depuis le HUD sur le PC connecté.");
+      } else if (portrait.visible) {
+        setShowAvatar(true);
+      } else {
+        closeAvatar();
+      }
+      return;
+    }
+    watchActionConfirmation(command);
     if (!options.offline && !options.labelsRouted && routeThroughHermes(command)) return;
     let enrichedCommand = command;
     const low = command.toLowerCase();
@@ -4796,7 +4829,7 @@ function App() {
     confirmPendingEmailAction, resolveEmailOrdinal, runEmailAction, setEmailSenderRule,
     pendingActionPlan, confirmPendingActionPlan, startGuidedEmailCompose,
     renderVoiceSignal, watchActionConfirmation, readOwnDisplay, showOnDisplay, launchNewsBulletin, speakBulletin, answerBulletinQuestion,
-    routeThroughHermes,
+    routeThroughHermes, portraitOwner, closeAvatar,
   ]);
 
   processCommandRef.current = processCommand;
@@ -8443,14 +8476,53 @@ function App() {
                   ))}
                 </div>
               </div>
-              <Suspense fallback={<ReactorCore status={status} volume={0.35} color={visualTheme.cyan} eco={ecoMode || reduceVisualEffects} />}>
-                <SiriusAvatar speaking={status === "speaking"} />
-              </Suspense>
+              <ReactorCore status={status} volume={0.35} color={visualTheme.cyan} eco={ecoMode || reduceVisualEffects} />
+            </div>
+            <div className="sirius-avatar-actions">
+              <button type="button" ref={avatarToggleRef} className={`profile-btn${showAvatar ? " on" : ""}`}
+                aria-label="Portrait de ΣIRIUS" title="Portrait de ΣIRIUS"
+                aria-expanded={showAvatar} aria-controls={showAvatar ? "sirius-avatar-panel" : undefined}
+                onClick={() => setShowAvatar((open) => !open)}>
+                <ScanFace size={18} aria-hidden="true" />
+              </button>
+              {portraitOwner && (
+                <button type="button" className={`profile-btn${portraitBroadcast.active ? " on" : ""}`}
+                  aria-label="Écran déporté" aria-pressed={sharePortrait}
+                  title={sharePortrait ? "Arrêter l’écran déporté" : "Activer l’écran déporté"}
+                  onClick={() => setPortraitShareUser(sharePortrait ? "" : portraitOwner)}>
+                  <Monitor size={18} aria-hidden="true" />
+                </button>
+              )}
             </div>
             {activeCard && (
               <CentralCard card={activeCard} weather={weather} onClose={() => setActiveCard(null)} />
             )}
           </div>
+          {portraitBroadcast.error ? <p className="sirius-portrait-share" role="alert">{portraitBroadcast.error}</p> :
+            (sharePortrait || portraitBroadcast.active) && (
+              <p className="sirius-portrait-share" role="status">
+                {!sharePortrait ? "Arrêt de l’écran déporté…" : !portraitBroadcast.active ? "Connexion de l’écran déporté…" :
+                  <>Partage actif · <a href={PORTRAIT_SCREEN_URL} target="_blank" rel="noreferrer">Ouvrir la page du Raspberry</a></>}
+              </p>
+            )}
+          {showAvatar && (
+            <section id="sirius-avatar-panel" className="workspace-surface sirius-avatar-panel" aria-labelledby="sirius-avatar-title">
+              <header>
+                <h2 id="sirius-avatar-title">Portrait de ΣIRIUS</h2>
+                <button type="button" ref={avatarCloseRef} className="profile-btn"
+                  aria-label="Fermer le portrait" title="Fermer le portrait"
+                  onClick={closeAvatar}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") { event.stopPropagation(); closeAvatar(); }
+                  }}>
+                  <X size={15} aria-hidden="true" />
+                </button>
+              </header>
+              <Suspense fallback={<div className="sirius-avatar-viewport" role="status">Chargement du portrait…</div>}>
+                <SiriusAvatar speaking={avatarPhase === "speaking"} />
+              </Suspense>
+            </section>
+          )}
           <div className="sirius-identity">
             <h1 className="sirius-title" data-testid="sirius-title">
               <span className="sirius-title-label">

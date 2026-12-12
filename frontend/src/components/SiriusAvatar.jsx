@@ -35,6 +35,7 @@ export default function SiriusAvatar({ speaking = false }) {
     let renderer;
     let portrait;
     let texture;
+    let originalTexture;
     let observer;
     const scene = new Scene();
     scene.add(new AmbientLight(0xffefd7, 1.15));
@@ -62,6 +63,29 @@ export default function SiriusAvatar({ speaking = false }) {
       camera.updateProjectionMatrix();
     };
 
+    const disposePortrait = () => {
+      if (!portrait?.isMesh) return;
+      portrait.geometry.dispose();
+      portrait.material.dispose();
+      const source = originalTexture ?? portrait.material.map;
+      source?.image?.close?.();
+      source?.dispose();
+      portrait = null;
+    };
+
+    const dispose = () => {
+      if (disposed) return;
+      disposed = true;
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener("resize", resize);
+      texture?.dispose();
+      disposePortrait();
+      renderer?.dispose();
+      renderer?.forceContextLoss();
+      renderer?.domElement.remove();
+    };
+
     const init = async () => {
       try {
         renderer = new WebGLRenderer({ alpha: true, antialias: true });
@@ -77,8 +101,11 @@ export default function SiriusAvatar({ speaking = false }) {
         }
 
         const gltf = await new GLTFLoader().loadAsync(MODEL_URL);
-        if (disposed) return;
         portrait = gltf.scene.getObjectByName("SIRIUS");
+        if (disposed) {
+          disposePortrait();
+          return;
+        }
         const targets = portrait?.morphTargetDictionary;
         if (!portrait?.isMesh || !["glotte", "muscles_cou", "parole", "inclinaison", "clignement"]
           .every((name) => Number.isInteger(targets?.[name]))) {
@@ -90,7 +117,7 @@ export default function SiriusAvatar({ speaking = false }) {
         const { naturalLids = [], closedEyes = [], mouthFrames = [] } = portrait.userData;
         const [lids, mouths] = await Promise.all([decodeCrops(closedEyes), decodeCrops(mouthFrames)]);
         if (disposed) return;
-        const originalTexture = portrait.material.map;
+        originalTexture = portrait.material.map;
         const originalImage = originalTexture?.image;
         if (originalImage && naturalLids.length) {
           const canvas = document.createElement("canvas");
@@ -219,29 +246,14 @@ export default function SiriusAvatar({ speaking = false }) {
       } catch (error) {
         if (!disposed) {
           console.error("Chargement de l’avatar ΣIRIUS impossible :", error);
-          cancelAnimationFrame(frame);
-          observer?.disconnect();
-          window.removeEventListener("resize", resize);
-          texture?.dispose();
-          renderer?.dispose();
-          renderer?.domElement.remove();
-          renderer = null;
+          dispose();
           setModelState("failed");
         }
       }
     };
 
     void init();
-    return () => {
-      disposed = true;
-      cancelAnimationFrame(frame);
-      observer?.disconnect();
-      window.removeEventListener("resize", resize);
-      texture?.dispose();
-      if (portrait?.material?.map === texture) portrait.material.map = null;
-      renderer?.dispose();
-      renderer?.domElement.remove();
-    };
+    return dispose;
   }, []);
 
   return (

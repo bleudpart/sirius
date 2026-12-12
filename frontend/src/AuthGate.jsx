@@ -425,7 +425,7 @@ export function ProfilePanel({ user, access = null, onClose, onUpdate, onLogout 
   );
 }
 
-export default function AuthGate({ children }) {
+export default function AuthGate({ children, allowDemo = true }) {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
   const [showProfile, setShowProfile] = useState(false);
@@ -452,9 +452,10 @@ export default function AuthGate({ children }) {
     finally { setDemoBusy(false); }
   }, [demoBusy]);
   useEffect(() => {
+    if (!allowDemo) return undefined;
     window.addEventListener(DEMO_START_EVENT, beginDemo);
     return () => window.removeEventListener(DEMO_START_EVENT, beginDemo);
-  }, [beginDemo]);
+  }, [allowDemo, beginDemo]);
 
   const userKey = user ? user.user_id || user.email : "";
   const refreshAccess = useCallback(async (refresh = false) => {
@@ -482,7 +483,7 @@ export default function AuthGate({ children }) {
     let cancelled = false;
     const authenticate = async () => {
       try {
-        const savedDemo = restoreDemoSession();
+        const savedDemo = allowDemo && restoreDemoSession();
         if (savedDemo) {
           if (!cancelled) { setDemo(savedDemo); setChecking(false); }
           return;
@@ -519,7 +520,7 @@ export default function AuthGate({ children }) {
     };
     void authenticate();
     return () => { cancelled = true; };
-  }, []);
+  }, [allowDemo]);
 
   const logout = async () => {
     lockApiKeys();
@@ -556,7 +557,7 @@ export default function AuthGate({ children }) {
   if (!user) return <AuthScreen onAuth={(next) => {
     setKeyAccount(next.user_id || next.email);
     setUser(next);
-  }} onDemo={!hasKeys ? beginDemo : undefined} demoBusy={demoBusy} demoError={demoError} />;
+  }} onDemo={allowDemo && !hasKeys ? beginDemo : undefined} demoBusy={demoBusy} demoError={demoError} />;
   const chipName = user.role === "admin" && user.name?.trim().toLowerCase() === "daniel"
     ? "Daniel Partel"
     : user.name || user.email;
@@ -566,7 +567,7 @@ export default function AuthGate({ children }) {
       <>
         <AccessLock status={access} accountEmail={user.email} onRefresh={() => refreshAccess(true)}
           onLogout={LOCAL_BACKEND ? null : logout} onProfile={() => setShowProfile(true)}
-          onDemo={!hasKeys ? beginDemo : undefined} demoBusy={demoBusy} demoError={demoError} />
+          onDemo={allowDemo && !hasKeys ? beginDemo : undefined} demoBusy={demoBusy} demoError={demoError} />
         {showProfile && <ProfilePanel user={user} access={access} onClose={() => setShowProfile(false)} onUpdate={setUser} onLogout={logout} />}
       </>
     );

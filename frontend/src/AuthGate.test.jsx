@@ -32,6 +32,25 @@ test("a restored guest demo does not mount the real application or bootstrap an 
   }
 });
 
+test("an account-required screen ignores a saved demo and asks for a real session", async () => {
+  const originalFetch = window.fetch;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  sessionStorage.setItem("sirius_guided_demo", JSON.stringify({ id: "visitor", token: "visitor-token", is_demo: true }));
+  window.fetch = jest.fn().mockResolvedValue({ ok: false, status: 401 });
+  try {
+    await act(async () => root.render(<AuthGate allowDemo={false}><div>Protected screen</div></AuthGate>));
+    expect(container.querySelector('[data-testid="auth-form"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="demo-shell"]')).toBeNull();
+    expect(container.textContent).not.toContain("Protected screen");
+    expect(window.fetch).toHaveBeenCalledWith(expect.stringMatching(/\/auth\/me$/));
+  } finally {
+    await act(async () => root.unmount());
+    sessionStorage.removeItem("sirius_guided_demo");
+    window.fetch = originalFetch;
+  }
+});
+
 test("guest requests carry only the demo credential and a 401 never triggers real authentication", async () => {
   const originalFetch = window.fetch;
   const originalFlag = window.__siriusApiFetchPatched;

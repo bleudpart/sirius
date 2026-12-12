@@ -1,5 +1,5 @@
 // © 2026 Daniel Partel – ΣIRIUS Assistant. Tous droits réservés. Toute reproduction, modification, distribution ou utilisation non autorisée est strictement interdite. Logiciel protégé par le droit d'auteur (Code de la propriété intellectuelle – France).
-import React from "react";
+import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
 import { Capacitor } from "@capacitor/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -12,6 +12,7 @@ import { initFdeOmega } from "@/fdeOmega";
 import { initLanguage } from "@/i18n/domTranslator";
 import LanguageSwitcher from "@/i18n/LanguageSwitcher";
 import PublicStore from "@/PublicStore";
+import { PORTRAIT_PATH } from "@/portraitRemote";
 import { FriendSupplierManager, HaccpCaptureWorkspace, HaccpKitchenPage, SupplierOrderPortal, SupplierOrdersManager } from "@/lazyModules";
 import "./siriusVisualTheme.css";
 import "./moduleWindowLayout.css";
@@ -33,13 +34,18 @@ const queryClient = new QueryClient({
 });
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
-const isMediaHud = new URLSearchParams(window.location.search).has("mediaHud");
+const search = new URLSearchParams(window.location.search);
+const isMediaHud = search.has("mediaHud");
 const isHaccpCapture = /^\/haccp\/?$/.test(window.location.pathname);
 const haccpInitialTab = window.location.hash === "#dlc" ? "snap" : undefined;
 const isKitchen = /^\/cuisine\/?$/.test(window.location.pathname);
 const isSupplierPortal = /^\/commandes\/?$/.test(window.location.pathname);
 const isSupplierManagement = /^\/commandes\/gestion\/?$/.test(window.location.pathname);
 const isFriendSupplierManager = /^\/portail\/gestion\/?$/.test(window.location.pathname);
+const isPortrait = window.location.pathname === PORTRAIT_PATH;
+const isPortraitTablet = isPortrait && search.get("mode") === "tablette";
+const PortraitScreen = lazy(() => import("@/PortraitScreen"));
+if (isPortrait) document.title = "Portrait de ΣIRIUS";
 if (isKitchen) document.querySelector('link[rel="manifest"]')?.setAttribute("href", "/manifest-cuisine.json");
 if (isSupplierPortal || isFriendSupplierManager) {
   document.title = "Portail de commandes";
@@ -51,7 +57,7 @@ if (isSupplierPortal || isFriendSupplierManager) {
 }
 const isPublicStore = ["sirius-assistant.fr", "www.sirius-assistant.fr"].includes(window.location.hostname)
   || ["/acheter", "/compte"].includes(window.location.pathname);
-const stopFdeOmega = isSupplierPortal || isFriendSupplierManager ? null : initFdeOmega();
+const stopFdeOmega = isSupplierPortal || isFriendSupplierManager || isPortrait ? null : initFdeOmega();
 initLanguage();
 if (stopFdeOmega) window.addEventListener("beforeunload", stopFdeOmega, { once: true });
 // StrictMode retiré : il double l'exécution des effets en développement,
@@ -60,7 +66,13 @@ root.render(
   <QueryClientProvider client={queryClient}>
     <FdeErrorBoundary>
       {(isKitchen || isHaccpCapture) && <LanguageSwitcher className="sirius-floating-language" />}
-      {isFriendSupplierManager ? <FriendSupplierManager /> : isSupplierPortal ? <SupplierOrderPortal /> : isSupplierManagement ? <AuthGate><SupplierOrdersManager /></AuthGate> : isKitchen ? <HaccpKitchenPage /> : isHaccpCapture ? <AuthGate><HaccpCaptureWorkspace standalone initialTab={haccpInitialTab} /></AuthGate> : isPublicStore ? <PublicStore /> : (
+      {isPortrait ? (
+        <AuthGate allowDemo={false}>
+          <Suspense fallback={<p role="status">Ouverture du portrait…</p>}>
+            <PortraitScreen tablet={isPortraitTablet} />
+          </Suspense>
+        </AuthGate>
+      ) : isFriendSupplierManager ? <FriendSupplierManager /> : isSupplierPortal ? <SupplierOrderPortal /> : isSupplierManagement ? <AuthGate><SupplierOrdersManager /></AuthGate> : isKitchen ? <HaccpKitchenPage /> : isHaccpCapture ? <AuthGate><HaccpCaptureWorkspace standalone initialTab={haccpInitialTab} /></AuthGate> : isPublicStore ? <PublicStore /> : (
         <AuthGate>
           {isMediaHud ? <MediaHudWindow /> : <App />}
         </AuthGate>

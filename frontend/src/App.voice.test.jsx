@@ -122,11 +122,13 @@ jest.mock("./lazyModules", () => new Proxy({}, { get: (_, key) => {
 } }));
 jest.mock("./components/ReactorVisuals", () => ({
   MedallionRing: () => null,
-  ReactorCore: () => null,
+  ReactorCore: ({ status }) => <canvas data-testid="sirius-reactor" data-status={status} />,
   Waveform: ({ status, reference }) => <canvas data-testid="sirius-waveform" data-status={status}
     data-reference={String(Boolean(reference))} aria-hidden="true" />,
 }));
-jest.mock("./components/SiriusAvatar", () => ({ __esModule: true, default: () => null }));
+jest.mock("./components/SiriusAvatar", () => ({
+  __esModule: true, default: ({ speaking }) => <div data-testid="sirius-avatar" data-speaking={String(speaking)} />,
+}));
 jest.mock("./components/HudPanels", () => {
   const React = require("react");
   return {
@@ -1197,6 +1199,66 @@ test("Android starts on the reference home with its reactor, voice controls and 
   expect(host.querySelector('[data-testid="android-conversation"]')).toBeNull();
   await act(async () => host.querySelector('[data-testid="mobile-nav-assistant"]').click());
   expect(host.querySelector(".sirius-stage .core-rings")).not.toBeNull();
+});
+
+test("the portrait opens separately without replacing the central reactor or stopping speech", async () => {
+  await mount();
+  const reactor = host.querySelector('.sirius-stage [data-testid="sirius-reactor"]');
+  const toggle = host.querySelector('button[aria-label="Portrait de ΣIRIUS"]');
+  expect(reactor).not.toBeNull();
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(host.querySelector('[data-testid="sirius-avatar"]')).toBeNull();
+
+  await act(async () => toggle.click());
+  const panel = host.querySelector("#sirius-avatar-panel");
+  const avatar = panel.querySelector('[data-testid="sirius-avatar"]');
+  const close = panel.querySelector('button[aria-label="Fermer le portrait"]');
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(avatar.closest(".sirius-stage")).toBeNull();
+  expect(host.querySelector('.sirius-stage [data-testid="sirius-reactor"]')).toBe(reactor);
+  expect(document.activeElement).toBe(close);
+
+  speakFr.mockImplementation((_text, options) => options?.onstart?.());
+  await send("quelle heure est-il");
+  expect(avatar.dataset.speaking).toBe("true");
+  expect(reactor.dataset.status).toBe("speaking");
+
+  await act(async () => close.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(host.querySelector("#sirius-avatar-panel")).toBeNull();
+  expect(reactor.dataset.status).toBe("speaking");
+  expect(document.activeElement).toBe(toggle);
+});
+
+test("the PC shares only actual voice phases, and only after explicit activation", async () => {
+  const phases = [];
+  const fallback = global.fetch.getMockImplementation();
+  global.fetch.mockImplementation((url, options) => {
+    if (!String(url).endsWith("/portrait/state")) return fallback(url, options);
+    const body = JSON.parse(options.body);
+    phases.push(body);
+    return Promise.resolve({ ok: true, json: async () => ({ phase: body.phase, revision: "portrait" }) });
+  });
+  await mount();
+  const screen = host.querySelector('button[aria-label="Écran déporté"]');
+  await act(async () => host.querySelector('button[aria-label="Portrait de ΣIRIUS"]').click());
+  expect(phases).toEqual([]);
+  await send("Affiche le portrait sur l’écran déporté.");
+  expect(screen.getAttribute("aria-pressed")).toBe("true");
+  expect(phases).toEqual([{ phase: "idle" }]);
+  expect(global.fetch.mock.calls.some(([url]) => String(url).endsWith("/commands/route"))).toBe(false);
+
+  await send("quelle heure est-il");
+  const [, voice] = speakFr.mock.calls.at(-1);
+  expect(phases.some(({ phase }) => phase === "speaking")).toBe(false);
+  await act(async () => voice.onstart());
+  expect(phases.at(-1)).toEqual({ phase: "speaking" });
+  await act(async () => voice.onend());
+  expect(phases.at(-1)).toEqual({ phase: "idle" });
+  await act(async () => screen.click());
+  expect(phases.at(-1)).toEqual({ phase: "off" });
+  const total = phases.length;
+  await act(async () => jest.advanceTimersByTime(11000));
+  expect(phases).toHaveLength(total);
 });
 
 test.each(["Android", "Electron"])("%s keeps its layout compensation in sync with the saved scale and pinch", async (platform) => {

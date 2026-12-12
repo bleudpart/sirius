@@ -140,6 +140,29 @@ et le copyright sont proches du menu replié, y compris après un pincement ; le
 composeur reste dans l'écran même à l'échelle maximale.
 Si l'espace manque, l'accueil défile au-dessus du menu ; le halo cyan du noyau
 reste animé et fondu, sans disque supplémentaire au centre.
+Le noyau animé reste au centre de l’accueil. Le bouton **Portrait de ΣIRIUS** à
+côté du noyau ouvre un panneau indépendant ; le portrait ne se charge qu’à
+l’ouverture et s’anime pendant les réponses vocales.
+
+**Raspberry Pi — écran déporté.** Ouvrez [la page du portrait](https://sirius-assistant.fr/visage)
+dans Chromium et connectez-vous au même compte ΣIRIUS Cloud que celui lié au PC.
+Dans le HUD du PC, cliquez sur le bouton **Écran déporté** à côté du noyau ou dites
+« Affiche le portrait sur l’écran déporté ». Le micro et le son restent sur le PC :
+le partage envoie seulement la phase de la voix, ni le son ni le texte. Les deux
+appareils peuvent être sur des réseaux différents. Pour arrêter, recliquez ou
+dites « Masque le portrait sur l’écran déporté ». Si le PC se déconnecte, l’écran
+revient en attente après expiration du partage. Le bouton **Plein écran** agrandit
+le portrait sur l’écran du Raspberry.
+
+**Tablette de cuisine — voix autonome.** Ouvrez [le mode tablette](https://sirius-assistant.fr/visage?mode=tablette)
+et identifiez-vous avec un compte ΣIRIUS. Touchez **Parler**, autorisez le micro
+puis touchez **Envoyer la question** (l’enregistrement est limité à 15 secondes).
+Le son de la réponse sort sur la tablette ; le PC n’a pas besoin d’être allumé.
+Ce mode demande Internet et un compte disposant de l’accès à la conversation.
+Il n’écoute pas en permanence et n’est pas accessible par le QR HACCP `/cuisine`.
+Sur une tablette partagée, utilisez un compte dédié et déconnectez-vous après
+usage pour ne pas exposer un compte personnel.
+
 Sur Windows installé et portable, le composeur et le copyright restent proches
 du bas, ou du menu dans les vues très étroites, et accessibles lorsque l'échelle
 du HUD change ; la disposition peut défiler si la hauteur disponible ne suffit

@@ -1069,16 +1069,70 @@ body.hud-minimal .antique-jar { display: none; }
   font-size: clamp(16px, 7cqmin, 28px);
 }
 
-.sirius-stage .reactor-wrap .sirius-avatar-viewport {
+.sirius-avatar-actions {
   position: absolute;
-  left: 50%;
   top: 50%;
-  width: clamp(220px, 32vw, 350px);
-  height: min(34vh, 300px);
-  max-width: 90vw;
-  transform: translate(-50%, -50%);
-  z-index: 4;
-  pointer-events: none;
+  inset-inline-end: max(8px, calc(50% - clamp(124px, 23vw, 250px)));
+  transform: translateY(-50%);
+  z-index: 3;
+  display: grid;
+  gap: 6px;
+}
+.sirius-portrait-share {
+  position: relative;
+  z-index: 3;
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  color: #daedf1;
+}
+.sirius-center > .sirius-avatar-panel {
+  position: relative;
+  z-index: 9;
+  align-self: center;
+  flex: none;
+  width: min(330px, 100%);
+  padding: 10px;
+}
+.sirius-avatar-panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.sirius-avatar-panel > header > h2 {
+  margin: 0;
+  padding-inline-start: 4px;
+  font-size: 16px;
+}
+.sirius-avatar-viewport {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #05131e;
+}
+@media (min-width: 1200px) and (min-height: 600px) {
+  .sirius-avatar-actions {
+    inset-inline-start: max(8px, calc(50% - clamp(124px, 23vw, 250px)));
+    inset-inline-end: auto;
+  }
+  .sirius-center:has(> .sirius-avatar-panel) { position: relative; }
+  .sirius-center > .sirius-avatar-panel {
+    position: absolute;
+    inset-inline-end: 8px;
+    inset-block-start: 42%;
+    transform: translateY(-50%);
+    width: min(330px, calc(50% - 150px));
+  }
+}
+@media (max-width: 1199px), (max-height: 599px) {
+  .sirius-root .sirius-center:has(> .sirius-avatar-panel) > .sirius-stage {
+    min-height: 164px;
+  }
 }
 .sirius-avatar-viewport canvas,
 .sirius-avatar-viewport img {
@@ -1090,6 +1144,46 @@ body.hud-minimal .antique-jar { display: none; }
 }
 .sirius-avatar-viewport img {
   object-fit: contain;
+}
+
+.sirius-portrait-screen {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(180px, 1fr) auto;
+  gap: 12px;
+  padding: 48px clamp(12px, 3vw, 32px) 16px;
+  background: #05131e;
+  color: #e2f4ff;
+}
+.sirius-portrait-screen > header,
+.sirius-portrait-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+}
+.sirius-portrait-screen h1 { margin: 0; font-size: clamp(18px, 3vw, 26px); }
+.sirius-portrait-screen a,
+.sirius-portrait-share a { color: #91e6f2; text-decoration: underline; }
+.sirius-portrait-stage {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  position: relative;
+}
+.sirius-portrait-stage .sirius-avatar-viewport {
+  position: absolute;
+  inset: 0;
+  aspect-ratio: auto;
+}
+.sirius-portrait-screen footer { text-align: center; }
+.sirius-portrait-screen footer p { margin: 6px auto; max-width: 62ch; }
+.sirius-portrait-screen [role="alert"],
+.sirius-portrait-share[role="alert"] { color: #ffc9b3; }
+.sirius-portrait-controls .profile-btn { min-height: 44px; padding-inline: 16px; }
+@media (max-width: 900px) {
+  body:has(.sirius-portrait-screen) .auth-chip { top: 11px; }
 }
 
 .sirius-identity {

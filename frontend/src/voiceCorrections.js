@@ -78,7 +78,7 @@ export function startsWithVoiceWakeWord(text) {
 
 export function removeVoiceWakeWord(text) {
   return normalizeVoiceTranscript(text)
-    .replace(new RegExp(`^\\s*${WAKE_WORD.source}[\\s,.:;!?-]*`, "i"), "")
+    .replace(new RegExp(`^\\s*(?:${WAKE_WORD.source}|ΣIRIUS\\b)[\\s,.:;!?-]*`, "i"), "")
     .trim();
 }
 

@@ -610,6 +610,7 @@ class ResetRequest(BaseModel):
 
 from work_conversation import WorkConversation
 from command_log import CommandLog, make_command_log_router
+from routers.portrait import make_portrait_router
 
 command_log = CommandLog(db)
 work_conversation = WorkConversation(db)
@@ -2886,6 +2887,7 @@ api_router.include_router(make_infos_router())
 api_router.include_router(make_pantheon_oracle_router(db, _rate_ok, require_user))
 api_router.include_router(make_voice_io_router(db))
 api_router.include_router(cloud_link.make_cloud_link_router(require_user, db, is_direct_local_request))
+api_router.include_router(make_portrait_router(db, require_user, is_direct_local_request))
 
 
 @api_router.get("/usage")
