@@ -1714,8 +1714,8 @@ En production, `deploy/hetzner/configure-hermes.sh` (appelé par `deploy.sh`)
 ajoute une fois à `/etc/sirius/sirius.env` une `HERMES_API_KEY` aléatoire générée
 sur le serveur et jamais affichée, ainsi que
 `HERMES_API_URL=http://127.0.0.1:8001/api/hermes/ask` (appel interne au même
-serveur). Une ligne `HERMES_API_KEY` existante, même vide pour désactiver, n'est
-jamais modifiée. Les autres clients appellent
+serveur). Une `HERMES_API_KEY` déjà renseignée n'est jamais modifiée ; une
+ligne vide ou une valeur d'exemple `<...>` est complétée. Les autres clients appellent
 `https://api.sirius-assistant.fr/api/hermes/ask`. La clé ne doit jamais être
 incluse dans un installateur, un APK ou le frontend. Ne pas pointer l'URL sur le
 propre `/api/chat` de ΣIRIUS.

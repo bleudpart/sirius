@@ -299,7 +299,15 @@ def test_hermes_key_is_generated_once_on_the_server_without_being_printed(tmp_pa
     assert lines[:2] == ["MONGO_URL=mongodb://db", "HERMES_TIMEOUT_SECONDS=4.0"]
     assert lines.count("HERMES_API_URL=http://127.0.0.1:8001/api/hermes/ask") == 1
 
-    disabled = tmp_path / "disabled.env"
-    disabled.write_text("HERMES_API_KEY=\n", newline="\n")
-    subprocess.run([bash, str(HERMES_SETUP), disabled.as_posix()], env=environment, check=True)
-    assert disabled.read_text(encoding="utf-8") == "HERMES_API_KEY=\n"
+    placeholders = tmp_path / "placeholders.env"
+    placeholders.write_text("HERMES_API_URL=https://<domaine>/api/hermes/ask\nHERMES_API_KEY=\n", newline="\n")
+    subprocess.run([bash, str(HERMES_SETUP), placeholders.as_posix()], env=environment,
+                   capture_output=True, check=True)
+    filled = dict(line.split("=", 1) for line in placeholders.read_text(encoding="utf-8").splitlines())
+    assert filled["HERMES_API_URL"] == "http://127.0.0.1:8001/api/hermes/ask"
+    assert len(filled["HERMES_API_KEY"]) >= 48
+
+    existing = tmp_path / "existing.env"
+    existing.write_text("HERMES_API_KEY=deja-choisie\n", newline="\n")
+    subprocess.run([bash, str(HERMES_SETUP), existing.as_posix()], env=environment, check=True)
+    assert existing.read_text(encoding="utf-8") == "HERMES_API_KEY=deja-choisie\n"
