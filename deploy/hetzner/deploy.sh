@@ -12,6 +12,7 @@ WEB_DIR="/var/www/sirius"
 if [[ "${EUID}" -ne 0 ]]; then
   exec sudo "$0" "$@"
 fi
+SELF_HASH="$(sha256sum "$0" | awk '{print $1}')"
 
 if [[ ! -d "$APP_DIR/.git" ]]; then
   echo "$APP_DIR n'est pas un dépôt Git." >&2
@@ -38,6 +39,11 @@ if [[ -n "$EXPECTED_SHA" && "$(sudo -u sirius git rev-parse origin/master)" != "
 fi
 sudo -u sirius git reset --hard origin/master
 chown -R sirius:sirius "$APP_DIR"
+# bash continue de lire l'ancienne version : relancer une fois la version tout juste recuperee.
+if [[ -z "${SIRIUS_DEPLOY_REEXEC:-}" && "$(sha256sum "$0" | awk '{print $1}')" != "$SELF_HASH" ]]; then
+  echo "==> Script de deploiement mis a jour : relance"
+  exec env SIRIUS_DEPLOY_REEXEC=1 "$0" "$@"
+fi
 
 install -d -o root -g root -m 0755 /etc/systemd/system/sirius.service.d
 install -o root -g root -m 0644 "$APP_DIR/deploy/hetzner/sirius-database.conf" \
@@ -107,6 +113,8 @@ if [[ -d "$WEB_DIR/releases" && -e "$WEB_DIR/current" ]]; then
   echo "==> Retention des versions du site"
   bash "$APP_DIR/deploy/hetzner/cleanup-releases.sh" "$WEB_DIR/releases" "$WEB_DIR/current" 5
 fi
+
+bash "$APP_DIR/deploy/hetzner/configure-hermes.sh" /etc/sirius/sirius.env
 
 echo "==> Redémarrage du service"
 systemctl restart sirius.service

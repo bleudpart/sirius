@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 SSH_SETUP = ROOT / "deploy" / "hetzner" / "setup-ssh.sh"
 SSH_RETRY = ROOT / "deploy" / "hetzner" / "retry-ssh.sh"
+HERMES_SETUP = ROOT / "deploy" / "hetzner" / "configure-hermes.sh"
 
 
 def load_workflow(name):
@@ -270,3 +271,35 @@ def test_native_ssh_setup_rejects_an_unrecognized_host_key(tmp_path):
     ssh_dir = runner_temp / "sirius-hetzner-ssh"
     assert not (ssh_dir / "id_hetzner").exists()
     assert not (ssh_dir / "known_hosts").exists()
+
+
+def test_hermes_key_is_generated_once_on_the_server_without_being_printed(tmp_path):
+    bash = shutil.which("bash")
+    if not bash and os.name == "nt":
+        candidate = Path(r"C:\Program Files\Git\bin\bash.exe")
+        bash = str(candidate) if candidate.is_file() else None
+    if not bash:
+        pytest.skip("Bash requis pour tester la configuration HERMES")
+    shim = tmp_path / "bin"
+    shim.mkdir()
+    (shim / "python3").write_text(f'#!/usr/bin/env bash\nexec "{Path(os.sys.executable).as_posix()}" "$@"\n', newline="\n")
+    (shim / "python3").chmod(0o755)
+    environment = {**os.environ, "PATH": f"{shim}{os.pathsep}{os.environ['PATH']}"}
+    env_file = tmp_path / "sirius.env"
+    env_file.write_text("MONGO_URL=mongodb://db\nHERMES_TIMEOUT_SECONDS=4.0", newline="\n")
+
+    runs = [subprocess.run([bash, str(HERMES_SETUP), env_file.as_posix()], env=environment,
+                           capture_output=True, text=True) for _ in range(2)]
+
+    lines = env_file.read_text(encoding="utf-8").splitlines()
+    keys = [line.split("=", 1)[1] for line in lines if line.startswith("HERMES_API_KEY=")]
+    assert all(run.returncode == 0 for run in runs), [run.stderr for run in runs]
+    assert len(keys) == 1 and len(keys[0]) >= 48
+    assert all(keys[0] not in run.stdout + run.stderr for run in runs)
+    assert lines[:2] == ["MONGO_URL=mongodb://db", "HERMES_TIMEOUT_SECONDS=4.0"]
+    assert lines.count("HERMES_API_URL=http://127.0.0.1:8001/api/hermes/ask") == 1
+
+    disabled = tmp_path / "disabled.env"
+    disabled.write_text("HERMES_API_KEY=\n", newline="\n")
+    subprocess.run([bash, str(HERMES_SETUP), disabled.as_posix()], env=environment, check=True)
+    assert disabled.read_text(encoding="utf-8") == "HERMES_API_KEY=\n"

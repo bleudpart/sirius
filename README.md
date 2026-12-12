@@ -1710,9 +1710,12 @@ du site. Avec `voice_mode: true`, le modèle doit répondre en 2 à 3 phrases sa
 Markdown, et la réponse est nettoyée puis limitée à 3 phrases. Si le modèle ne
 répond pas dans 4,5 secondes, la réponse courte de la fiche est renvoyée.
 
-En production, `/etc/sirius/sirius.env` contient `HERMES_API_KEY` et
+En production, `deploy/hetzner/configure-hermes.sh` (appelé par `deploy.sh`)
+ajoute une fois à `/etc/sirius/sirius.env` une `HERMES_API_KEY` aléatoire générée
+sur le serveur et jamais affichée, ainsi que
 `HERMES_API_URL=http://127.0.0.1:8001/api/hermes/ask` (appel interne au même
-serveur). Les autres clients appellent
+serveur). Une ligne `HERMES_API_KEY` existante, même vide pour désactiver, n'est
+jamais modifiée. Les autres clients appellent
 `https://api.sirius-assistant.fr/api/hermes/ask`. La clé ne doit jamais être
 incluse dans un installateur, un APK ou le frontend. Ne pas pointer l'URL sur le
 propre `/api/chat` de ΣIRIUS.
