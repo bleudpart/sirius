@@ -13,6 +13,7 @@ import json
 import importlib
 import secrets
 import hmac
+import hashlib
 import binascii
 import threading
 import sqlite3
@@ -46,6 +47,9 @@ if DATA_DIR != ROOT_DIR:
 from haccp_activity import activity_question, answer_activity_question, answer_activity_route, is_haccp_activity_request
 from haccp_closing import answer_closing_question, answer_closing_route, is_haccp_closing_request
 from command_router import InvalidRoute, RouterUnavailable, route_command, validate_route
+from services.hermes_bridge import (
+    HermesUnavailable, ask_hermes, close_hermes_connection, hermes_enabled, should_ask_hermes,
+)
 from sirius_brain import (
     ask_sirius,
     parse_intent,
@@ -315,6 +319,7 @@ async def _lifespan(_app):
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
         await close_cerebras_connections()
+        await close_hermes_connection()
         client.close()
 
 
@@ -462,6 +467,7 @@ class StatusCheckCreate(BaseModel):
 class ChatRequest(BaseModel):
     text: str
     session_id: str = "default"
+    voice_mode: bool = True
     keys: dict = {}
     profile: dict = {}
     memory: list = []
@@ -749,6 +755,35 @@ async def _chronos_chat_response(req, user, session_id, history):
             "chronos_state": result.get("state", "COMPLETED" if result.get("changed") else "READ_ONLY"),
             "key_source": k3_source()}
 
+async def _hermes_chat_response(req: ChatRequest, session_id: str, history: list):
+    if not hermes_enabled() or not should_ask_hermes(req.text, req.route):
+        return None
+    started = time.perf_counter()
+    try:
+        # Ne transmettre ni l'identifiant du compte, ni son historique ou ses cles.
+        answer = await ask_hermes(
+            req.text.strip(), session_id=hashlib.sha256(session_id.encode("utf-8")).hexdigest(),
+            voice_mode=req.voice_mode,
+        )
+    except HermesUnavailable as error:
+        logger.warning("[HERMES WEB] Repli sur l'auto-support local : %s", error)
+        return None
+    await db.sirius_chats.update_one(
+        {"session_id": session_id},
+        {"$set": {"session_id": session_id, "history": (history + [
+            {"role": "user", "content": req.text.strip()},
+            {"role": "assistant", "content": answer},
+        ])[-16:], "updated_at": datetime.now(timezone.utc).isoformat()}},
+        upsert=True,
+    )
+    return {
+        "answer": answer, "response": answer, "text": answer,
+        "memories": [], "popups": [], "action": None, "used_search": False,
+        "support": _support_action(req.text, answer, req, history), "key_source": "hermes",
+        "timings": {"brain_ms": int((time.perf_counter() - started) * 1000)},
+    }
+
+
 @api_router.post("/chat")
 async def chat(req: ChatRequest, request: Request):
     """Reçoit une commande, génère une réponse intelligente et garde l'historique."""
@@ -790,6 +825,9 @@ async def _chat_reply(req: ChatRequest, request: Request, user: dict):
     await _with_themis_context(req, uid, history)
     if cloud_link.should_relay_chat(req.keys):
         return await cloud_link.relay_json("/api/chat", req.model_dump())
+    hermes = await _hermes_chat_response(req, session_id, history)
+    if hermes is not None:
+        return hermes
     autonomous_action = _autonomous_action(req, texte)
     if not autonomous_action and not (personal_key("k3", req.keys) or personal_key("cerebras", req.keys)):
         require_personal("groq", req.keys)
@@ -961,6 +999,15 @@ async def _chat_stream_reply(req: ChatRequest, request: Request, user: dict):
         return StreamingResponse(
             cloud_link.relay_stream("/api/chat/stream", req.model_dump()),
             media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+    hermes = await _hermes_chat_response(req, session_id, history)
+    if hermes is not None:
+        async def hermes_events():
+            yield "data: " + json.dumps({"type": "delta", "text": hermes["answer"]}, ensure_ascii=False) + "\n\n"
+            yield "data: " + json.dumps({"type": "done", **hermes}, ensure_ascii=False) + "\n\n"
+        return StreamingResponse(
+            hermes_events(), media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
     autonomous_action = _autonomous_action(req, texte)

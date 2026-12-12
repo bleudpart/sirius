@@ -1675,6 +1675,36 @@ Puis lance :
 uvicorn server:app --host 127.0.0.1 --port 8001 --no-proxy-headers
 ```
 
+#### Support partagé HERMES Web (facultatif)
+
+L'outil `ask_hermes` de l'orchestrateur conversationnel est distinct du routeur
+local HERMES qui ouvre les modules. Configurer dans le `.env` du backend
+`HERMES_API_URL` (URL complète HTTPS de l'API), `HERMES_API_KEY` (secret partagé)
+et `HERMES_TIMEOUT_SECONDS` (6 secondes par défaut). HTTP n'est accepté que sur
+localhost pour les tests. Aucune clé ne doit être placée dans le frontend.
+
+Les questions sur ΣIRIUS, son installation, ses modules, ses clés BYOK, ses
+abonnements, ses nouveautés et son support sont déléguées après les outils locaux
+prioritaires. HACCP, les opérations métier, l'agenda et les commandes locales
+restent prioritaires. Les signalements explicites au portail peuvent être transmis
+comme questions ; aucune action renvoyée par le service n'est exécutée par le HUD.
+
+Le contrat attendu est un POST avec `Authorization: Bearer <secret>` et
+`{"query":"…","source":"sirius_app","session_id":"…","voice_mode":true}`,
+puis une réponse JSON `{"answer":"réponse non vide"}`. `voice_mode` peut être
+mis à `false` dans `/api/chat` ou `/api/chat/stream`. La session transmise est
+pseudonymisée et isolée par compte ; ni historique, ni profil, ni clés personnelles
+ne sont envoyés. Le client HTTP est réutilisé, sans redirection ni nouvelle
+tentative, avec un budget total limité. En cas de panne, de configuration
+incomplète ou de réponse invalide, un avertissement sans secret est journalisé et
+le chemin LLM/auto-support local habituel reprend. Le flux vocal conserve ses
+événements SSE `delta` et `done`, et la réponse est sauvegardée dans l'historique.
+
+Le dépôt ne contient pas le serveur HERMES Web ni son widget public :
+leur authentification, leur FAQ commune et l'adaptation vocale doivent donc être
+vérifiées côté service avant activation. Sans URL et clé, le comportement existant
+reste inchangé. Ne pas pointer l'URL sur le propre `/api/chat` de ΣIRIUS.
+
 **Frontend :**
 ```
 cd frontend
