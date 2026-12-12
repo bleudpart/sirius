@@ -8480,7 +8480,7 @@ function App() {
             </div>
             <div className="sirius-avatar-actions">
               <button type="button" ref={avatarToggleRef} className={`profile-btn${showAvatar ? " on" : ""}`}
-                aria-label="Portrait de ΣIRIUS" title="Portrait de ΣIRIUS"
+                aria-label="ΣIRIUS" title="ΣIRIUS"
                 aria-expanded={showAvatar} aria-controls={showAvatar ? "sirius-avatar-panel" : undefined}
                 onClick={() => setShowAvatar((open) => !open)}>
                 <ScanFace size={18} aria-hidden="true" />
@@ -8508,7 +8508,7 @@ function App() {
           {showAvatar && (
             <section id="sirius-avatar-panel" className="workspace-surface sirius-avatar-panel" aria-labelledby="sirius-avatar-title">
               <header>
-                <h2 id="sirius-avatar-title">Portrait de ΣIRIUS</h2>
+                <h2 id="sirius-avatar-title">ΣIRIUS</h2>
                 <button type="button" ref={avatarCloseRef} className="profile-btn"
                   aria-label="Fermer le portrait" title="Fermer le portrait"
                   onClick={closeAvatar}

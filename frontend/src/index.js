@@ -45,7 +45,7 @@ const isFriendSupplierManager = /^\/portail\/gestion\/?$/.test(window.location.p
 const isPortrait = window.location.pathname === PORTRAIT_PATH;
 const isPortraitTablet = isPortrait && search.get("mode") === "tablette";
 const PortraitScreen = lazy(() => import("@/PortraitScreen"));
-if (isPortrait) document.title = "Portrait de ΣIRIUS";
+if (isPortrait) document.title = "ΣIRIUS";
 if (isKitchen) document.querySelector('link[rel="manifest"]')?.setAttribute("href", "/manifest-cuisine.json");
 if (isSupplierPortal || isFriendSupplierManager) {
   document.title = "Portail de commandes";

@@ -140,7 +140,7 @@ et le copyright sont proches du menu replié, y compris après un pincement ; le
 composeur reste dans l'écran même à l'échelle maximale.
 Si l'espace manque, l'accueil défile au-dessus du menu ; le halo cyan du noyau
 reste animé et fondu, sans disque supplémentaire au centre.
-Le noyau animé reste au centre de l’accueil. Le bouton **Portrait de ΣIRIUS** à
+Le noyau animé reste au centre de l’accueil. Le bouton **ΣIRIUS** (icône visage) à
 côté du noyau ouvre un panneau indépendant ; le portrait ne se charge qu’à
 l’ouverture et s’anime pendant les réponses vocales.
 

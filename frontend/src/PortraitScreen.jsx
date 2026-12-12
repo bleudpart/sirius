@@ -72,7 +72,7 @@ function PortraitScreenLayout({ phase, mode, children }) {
   return (
     <main className="sirius-portrait-screen">
       <header>
-        <h1>Portrait de ΣIRIUS</h1>
+        <h1>ΣIRIUS</h1>
         <a href={mode === "remote" ? PORTRAIT_TABLET_PATH : PORTRAIT_PATH}>
           {mode === "remote" ? "Mode tablette avec voix" : "Mode écran déporté"}
         </a>

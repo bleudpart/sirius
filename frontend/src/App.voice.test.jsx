@@ -1204,7 +1204,7 @@ test("Android starts on the reference home with its reactor, voice controls and 
 test("the portrait opens separately without replacing the central reactor or stopping speech", async () => {
   await mount();
   const reactor = host.querySelector('.sirius-stage [data-testid="sirius-reactor"]');
-  const toggle = host.querySelector('button[aria-label="Portrait de ΣIRIUS"]');
+  const toggle = host.querySelector('button[aria-label="ΣIRIUS"]');
   expect(reactor).not.toBeNull();
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(host.querySelector('[data-testid="sirius-avatar"]')).toBeNull();
@@ -1240,7 +1240,7 @@ test("the PC shares only actual voice phases, and only after explicit activation
   });
   await mount();
   const screen = host.querySelector('button[aria-label="Écran déporté"]');
-  await act(async () => host.querySelector('button[aria-label="Portrait de ΣIRIUS"]').click());
+  await act(async () => host.querySelector('button[aria-label="ΣIRIUS"]').click());
   expect(phases).toEqual([]);
   await send("Affiche le portrait sur l’écran déporté.");
   expect(screen.getAttribute("aria-pressed")).toBe("true");
