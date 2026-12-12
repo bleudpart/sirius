@@ -18,8 +18,7 @@ from routers.finance import load_dashboard, parse_period
 from routers.haccp import register_pdf_context, registry_records
 from schemas.finance import ComparisonMode
 from schemas.finance_entries import FinanceEntryKind
-from schemas.brain_schemas import sentences
-from self_support import HELP_SHEETS, select_sheets, support_action
+from self_support import public_support_reply, support_action
 
 logger = logging.getLogger(__name__)
 
@@ -160,9 +159,7 @@ def make_demo_router(store_factory=get_demo_store):
 
     @router.post("/support")
     async def support(body: DemoQuestion, guest=Depends(session)):
-        ids = select_sheets(body.text, {})
-        sheet = next((item for item in HELP_SHEETS if item["id"] in ids), HELP_SHEETS[0])
-        reply = " ".join(sentences(sheet["steps"][0])[:2])
+        _sheet, reply = public_support_reply(body.text)
         action = support_action(f"aide {body.text}", reply)
         return {"answer": action["say"] if action else reply, "support": action, "is_demo": True}
 

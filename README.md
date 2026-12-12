@@ -1700,10 +1700,22 @@ incomplète ou de réponse invalide, un avertissement sans secret est journalis�
 le chemin LLM/auto-support local habituel reprend. Le flux vocal conserve ses
 événements SSE `delta` et `done`, et la réponse est sauvegardée dans l'historique.
 
-Le dépôt ne contient pas le serveur HERMES Web ni son widget public :
-leur authentification, leur FAQ commune et l'adaptation vocale doivent donc être
-vérifiées côté service avant activation. Sans URL et clé, le comportement existant
-reste inchangé. Ne pas pointer l'URL sur le propre `/api/chat` de ΣIRIUS.
+Le service HERMES Web est servi par ce même backend : `POST /api/hermes/ask`
+([routes/hermes_web.py](backend/routes/hermes_web.py)). Il exige
+`Authorization: Bearer <HERMES_API_KEY>` (401 si absente ou invalide, 503 si le
+serveur n'a pas de clé), accepte `source` `sirius_app` ou `website` et renvoie
+toujours `{"answer":"…"}`. Il s'appuie sur les mêmes fiches que le support public
+de la démo (`self_support.public_support_reply` / `HELP_SHEETS`) et sur les tarifs
+du site. Avec `voice_mode: true`, le modèle doit répondre en 2 à 3 phrases sans
+Markdown, et la réponse est nettoyée puis limitée à 3 phrases. Si le modèle ne
+répond pas dans 4,5 secondes, la réponse courte de la fiche est renvoyée.
+
+En production, `/etc/sirius/sirius.env` contient `HERMES_API_KEY` et
+`HERMES_API_URL=http://127.0.0.1:8001/api/hermes/ask` (appel interne au même
+serveur). Les autres clients appellent
+`https://api.sirius-assistant.fr/api/hermes/ask`. La clé ne doit jamais être
+incluse dans un installateur, un APK ou le frontend. Ne pas pointer l'URL sur le
+propre `/api/chat` de ΣIRIUS.
 
 **Frontend :**
 ```

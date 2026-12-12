@@ -272,6 +272,15 @@ def select_sheets(text, screen=None) -> list:
     return chosen
 
 
+def public_support_reply(text) -> tuple[dict, str]:
+    """Fiche et réponse courte du support public, partagées par la démo du site et HERMES Web."""
+    from schemas.brain_schemas import sentences
+
+    ids = select_sheets(text, {})
+    sheet = next((item for item in HELP_SHEETS if item["id"] in ids), HELP_SHEETS[0])
+    return sheet, " ".join(sentences(sheet["steps"][0])[:2])
+
+
 def _previous_help_text(history):
     """Dernière demande d'aide de l'utilisateur, si l'échange récent en était une."""
     users = [t for t in (history or [])[-6:] if isinstance(t, dict) and t.get("role") == "user"]

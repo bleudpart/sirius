@@ -3122,6 +3122,8 @@ async def setup_test_chat(body: SetupTestChatIn, request: Request):
 
 api_router.include_router(make_hephaistos_router(db))
 api_router.include_router(make_feedback_router())
+from routes.hermes_web import make_hermes_web_router  # noqa: E402
+api_router.include_router(make_hermes_web_router(_rate_ok))
 from daily_briefing import make_briefing_extras  # noqa: E402
 from haccp_closing import load_closing_report  # noqa: E402
 from routes.veille import make_veille_router  # noqa: E402
