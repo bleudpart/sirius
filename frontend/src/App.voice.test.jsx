@@ -126,6 +126,7 @@ jest.mock("./components/ReactorVisuals", () => ({
   Waveform: ({ status, reference }) => <canvas data-testid="sirius-waveform" data-status={status}
     data-reference={String(Boolean(reference))} aria-hidden="true" />,
 }));
+jest.mock("./components/SiriusAvatar", () => ({ __esModule: true, default: () => null }));
 jest.mock("./components/HudPanels", () => {
   const React = require("react");
   return {

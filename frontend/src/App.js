@@ -1,7 +1,7 @@
 // © 2026 Daniel Partel – ΣIRIUS Assistant. Tous droits réservés. Toute reproduction, modification, distribution ou utilisation non autorisée est strictement interdite. Logiciel protégé par le droit d'auteur (Code de la propriété intellectuelle – France).
 
 
-import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { Mic, MicOff, Clock, Cpu, Wifi, MapPin, Calendar, X, Check, Leaf, Settings2, Brain, Music, Repeat, RotateCcw, BarChart3, Workflow, Ruler, FolderOpen, Code2, Database, Sparkles, Eye, Landmark, Library, Orbit, Monitor, ShieldCheck, Radar, ShieldAlert, Camera, Crop, ImageDown, Fingerprint, Zap, Package, Clapperboard, Grip, Radio, Wrench, FileCode, History, Maximize, Minimize, KeyRound, Home as HomeIcon, BadgeInfo, CircleHelp, Globe2, Hammer, TrendingUp, Newspaper, Scale, Flame, BookOpen, Sigma, AlarmClock, Power, Boxes, Link2, Building2, Activity, Mail, UserRound } from "lucide-react";
 import {
   ArchitectPanel, SpectatorView, FilesPanel, DevCompanion, ZeusCortex, SiriusPrime, OracleDivin,
@@ -101,6 +101,8 @@ import { APP_RELEASE, APP_VERSION } from "@/version";
 import ProviderLogo from "@/components/ProviderLogo";
 import { parseMemorizeCommand } from "@/memoryCommand";
 import LanguageSwitcher from "@/i18n/LanguageSwitcher";
+
+const SiriusAvatar = lazy(() => import("@/components/SiriusAvatar"));
 
 /* executeIntent moved into the real App component (see later in the file) */
 
@@ -8441,7 +8443,9 @@ function App() {
                   ))}
                 </div>
               </div>
-              <ReactorCore status={status} volume={0.35} color={visualTheme.cyan} eco={ecoMode || reduceVisualEffects} />
+              <Suspense fallback={<ReactorCore status={status} volume={0.35} color={visualTheme.cyan} eco={ecoMode || reduceVisualEffects} />}>
+                <SiriusAvatar speaking={status === "speaking"} />
+              </Suspense>
             </div>
             {activeCard && (
               <CentralCard card={activeCard} weather={weather} onClose={() => setActiveCard(null)} />

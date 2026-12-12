@@ -1069,6 +1069,29 @@ body.hud-minimal .antique-jar { display: none; }
   font-size: clamp(16px, 7cqmin, 28px);
 }
 
+.sirius-stage .reactor-wrap .sirius-avatar-viewport {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: clamp(220px, 32vw, 350px);
+  height: min(34vh, 300px);
+  max-width: 90vw;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  pointer-events: none;
+}
+.sirius-avatar-viewport canvas,
+.sirius-avatar-viewport img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.sirius-avatar-viewport img {
+  object-fit: contain;
+}
+
 .sirius-identity {
   position: relative;
   z-index: 10;
