@@ -244,8 +244,10 @@ function App() {
   useEffect(() => {
     if (showAvatar) avatarCloseRef.current?.focus();
   }, [showAvatar]);
+  const [avatarExpanded, setAvatarExpanded] = useState(false);
   const closeAvatar = useCallback(() => {
     setShowAvatar(false);
+    setAvatarExpanded(false);
     avatarToggleRef.current?.focus();
   }, []);
   const [androidRecognition, setAndroidRecognition] = useState(() =>
@@ -1153,6 +1155,30 @@ function App() {
       console.warn("Plein écran indisponible.", e);
     }
   }, []);
+  // Portrait agrandi : passe la fenêtre en plein écran si besoin et la restaure à la réduction.
+  const avatarFullscreenRef = useRef(false);
+  const isFullscreenRef = useRef(isFullscreen);
+  isFullscreenRef.current = isFullscreen;
+  const toggleAvatarExpanded = useCallback(() => {
+    if (!avatarExpanded && !isFullscreenRef.current) {
+      avatarFullscreenRef.current = "pending";
+      toggleFullscreen();
+    }
+    setAvatarExpanded(!avatarExpanded);
+  }, [avatarExpanded, toggleFullscreen]);
+  useEffect(() => {
+    if (!avatarFullscreenRef.current) return;
+    if (isFullscreen) avatarFullscreenRef.current = "on";
+    else if (avatarFullscreenRef.current === "on") {
+      avatarFullscreenRef.current = false;
+      setAvatarExpanded(false);
+    }
+  }, [isFullscreen]);
+  useEffect(() => {
+    if (avatarExpanded || !avatarFullscreenRef.current) return;
+    avatarFullscreenRef.current = false;
+    if (isFullscreenRef.current) toggleFullscreen();
+  }, [avatarExpanded, toggleFullscreen]);
   const closeDesktopApp = useCallback(async () => {
     if (!window.siriusDesktop?.closeApp) return;
     setAppCloseError("");
@@ -8506,17 +8532,30 @@ function App() {
               </p>
             )}
           {showAvatar && (
-            <section id="sirius-avatar-panel" className="workspace-surface sirius-avatar-panel" aria-labelledby="sirius-avatar-title">
+            <section id="sirius-avatar-panel" className={`workspace-surface sirius-avatar-panel${avatarExpanded ? " is-expanded" : ""}`}
+              aria-labelledby="sirius-avatar-title"
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && avatarExpanded) { event.stopPropagation(); toggleAvatarExpanded(); }
+              }}>
               <header>
                 <h2 id="sirius-avatar-title">ΣIRIUS</h2>
+                <span className="sirius-avatar-tools">
+                <button type="button" className={`profile-btn${avatarExpanded ? " on" : ""}`}
+                  aria-label={avatarExpanded ? "Réduire le portrait" : "Agrandir le portrait"}
+                  title={avatarExpanded ? "Réduire le portrait (Échap)" : "Agrandir le portrait à la taille de l’écran"}
+                  aria-pressed={avatarExpanded}
+                  onClick={toggleAvatarExpanded}>
+                  {avatarExpanded ? <Minimize size={15} aria-hidden="true" /> : <Maximize size={15} aria-hidden="true" />}
+                </button>
                 <button type="button" ref={avatarCloseRef} className="profile-btn"
                   aria-label="Fermer le portrait" title="Fermer le portrait"
                   onClick={closeAvatar}
                   onKeyDown={(event) => {
-                    if (event.key === "Escape") { event.stopPropagation(); closeAvatar(); }
+                    if (event.key === "Escape" && !avatarExpanded) { event.stopPropagation(); closeAvatar(); }
                   }}>
                   <X size={15} aria-hidden="true" />
                 </button>
+                </span>
               </header>
               <Suspense fallback={<div className="sirius-avatar-viewport" role="status">Chargement du portrait…</div>}>
                 <SiriusAvatar speaking={avatarPhase === "speaking"} />

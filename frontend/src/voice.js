@@ -140,7 +140,7 @@ function reportGeminiFailure(reason) {
 }
 
 // Préférences de voix (écran Profil) : voix, débit, gravité
-export const DEFAULT_VOICE = { name: "browser-female", rate: 1.0, pitch: 1.08 };
+export const DEFAULT_VOICE = { name: "browser", rate: 1.0, pitch: 0.85 };
 export const AEDES_VOICE = { name: "browser-aedes", rate: 0.9, pitch: 0.94 };
 export const GEMINI_VOICE = { name: "gemini", rate: 1, pitch: 0 };
 export const GEMINI_TIMBRES = [

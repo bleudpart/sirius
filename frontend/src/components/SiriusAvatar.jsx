@@ -226,8 +226,24 @@ export default function SiriusAvatar({ speaking = false }) {
               ? 0.1 * Math.sin(t * 3.2) * speech
               : 0.12 * Math.sin(t * 1.1);
             influences[targets.clignement] = 0;
+            talk += ((activeSpeech ? 1 : 0) - talk) * (1 - Math.exp(-dt * 3));
+            const amp = reducedMotion ? 0.3 : 1;
+            const breath = Math.sin(t * 1.55);
+            portrait.position.set(
+              amp * (0.035 * Math.sin(t * 0.21) + 0.012 * Math.sin(t * 0.67)),
+              amp * (0.014 * breath + 0.02 * talk * Math.sin(t * 2.9)),
+              0,
+            );
+            portrait.scale.set(0.82, 0.82 * (1 + amp * 0.007 * breath), 0.82);
+            portrait.rotation.set(
+              amp * talk * 0.05 * Math.sin(t * 2.9) * (0.6 + 0.4 * speech),
+              amp * (0.09 * Math.sin(t * 0.29) + 0.04 * Math.sin(t * 0.83) + talk * 0.05 * Math.sin(t * 1.9)),
+              amp * (0.025 * Math.sin(t * 0.37) + 0.012 * Math.sin(t * 0.97) + talk * 0.025 * Math.sin(t * 2.3)),
+            );
             renderer.render(scene, camera);
           };
+          let talk = 0;
+          const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
           let blinkStart = null;
           let blinkDepth = 1;
           let nextBlink = 2.4 + Math.random() * 3;

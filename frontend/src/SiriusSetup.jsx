@@ -597,11 +597,11 @@ export default function SiriusSetup({ initialProfile, initialKeys, initialTab = 
             <label className="setup-label">Voix</label>
             <select className="setup-input" value={voiceCfg.name} onChange={(e) => updateVoice(e.target.value === GEMINI_VOICE.name ? { ...GEMINI_VOICE } : e.target.value === AEDES_VOICE.name ? { ...AEDES_VOICE } : { name: e.target.value })} data-testid="setup-voice-name">
               <option value="gemini">Gemini — voix naturelle PC et téléphone</option>
-              <option value="browser-female">Féminine synthétique — locale (recommandée)</option>
+              <option value="browser">Masculine synthétique — locale (recommandée)</option>
+              <option value="browser-female">Féminine synthétique — locale</option>
               <option value="fr-FR-Neural2-G">Neural2-G — neurale premium (recommandée)</option>
               <option value="fr-FR-Neural2-F">Neural2-F — féminine premium (claire & dynamique)</option>
               <option value="fr-FR-Wavenet-G">Wavenet-G — WaveNet</option>
-              <option value="browser">Masculine synthétique — locale</option>
               <option value="browser-aedes">Voix des AÈDES — ODYSSEIA (conteur local)</option>
             </select>
             {voiceCfg.name !== GEMINI_VOICE.name && <>

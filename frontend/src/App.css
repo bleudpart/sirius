@@ -1145,6 +1145,28 @@ body.hud-minimal .antique-jar { display: none; }
 .sirius-avatar-viewport img {
   object-fit: contain;
 }
+.sirius-avatar-tools { display: inline-flex; gap: 6px; }
+/* Le transform du tableau de bord confinerait le position: fixed du portrait agrandi. */
+.sirius-dashboard:has(.sirius-avatar-panel.is-expanded) { transform: none; z-index: 10000; }
+.sirius-root .sirius-center > .sirius-avatar-panel.is-expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  width: auto;
+  max-width: none;
+  margin: 0;
+  transform: none;
+  display: flex;
+  flex-direction: column;
+  border-radius: 0;
+  background: #05131e;
+}
+.sirius-avatar-panel.is-expanded .sirius-avatar-viewport {
+  flex: 1;
+  min-height: 0;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
 
 .sirius-portrait-screen {
   min-height: 100dvh;
@@ -1163,9 +1185,33 @@ body.hud-minimal .antique-jar { display: none; }
   flex-wrap: wrap;
   gap: 10px 18px;
 }
-.sirius-portrait-screen h1 { margin: 0; font-size: clamp(18px, 3vw, 26px); }
-.sirius-portrait-screen a,
+.sirius-portrait-screen h1 { margin: 0; font-size: clamp(18px, 3vw, 26px); letter-spacing: 0.08em; }
 .sirius-portrait-share a { color: #91e6f2; text-decoration: underline; }
+.sirius-portrait-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid rgba(145, 230, 242, 0.35);
+  border-radius: 999px;
+  background: rgba(145, 230, 242, 0.08);
+  color: #d8f6fb;
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+.sirius-portrait-btn:hover { background: rgba(145, 230, 242, 0.18); border-color: rgba(145, 230, 242, 0.7); }
+.sirius-portrait-btn:focus-visible { outline: 2px solid #91e6f2; outline-offset: 2px; }
+.sirius-portrait-btn.primary { background: rgba(145, 230, 242, 0.22); border-color: #91e6f2; color: #fff; }
+.sirius-portrait-controls .sirius-portrait-btn { min-height: 44px; }
+.sirius-portrait-screen:fullscreen,
+:fullscreen .sirius-portrait-screen { padding-top: 16px; }
+:fullscreen .sirius-portrait-screen > header,
+body:has(:fullscreen) .auth-chip { display: none; }
 .sirius-portrait-stage {
   display: grid;
   place-items: center;
@@ -1181,7 +1227,6 @@ body.hud-minimal .antique-jar { display: none; }
 .sirius-portrait-screen footer p { margin: 6px auto; max-width: 62ch; }
 .sirius-portrait-screen [role="alert"],
 .sirius-portrait-share[role="alert"] { color: #ffc9b3; }
-.sirius-portrait-controls .profile-btn { min-height: 44px; padding-inline: 16px; }
 @media (max-width: 900px) {
   body:has(.sirius-portrait-screen) .auth-chip { top: 11px; }
 }

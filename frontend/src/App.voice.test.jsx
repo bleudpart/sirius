@@ -1229,6 +1229,20 @@ test("the portrait opens separately without replacing the central reactor or sto
   expect(document.activeElement).toBe(toggle);
 });
 
+test("the portrait window expands to the screen and Escape shrinks it back", async () => {
+  await mount();
+  await act(async () => host.querySelector('button[aria-label="ΣIRIUS"]').click());
+  const panel = host.querySelector("#sirius-avatar-panel");
+  await act(async () => panel.querySelector('button[aria-label="Agrandir le portrait"]').click());
+  expect(panel.classList.contains("is-expanded")).toBe(true);
+  const close = panel.querySelector('button[aria-label="Fermer le portrait"]');
+
+  await act(async () => close.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(host.querySelector("#sirius-avatar-panel")).toBe(panel);
+  expect(panel.classList.contains("is-expanded")).toBe(false);
+  expect(panel.querySelector('button[aria-label="Agrandir le portrait"]')).not.toBeNull();
+});
+
 test("the PC shares only actual voice phases, and only after explicit activation", async () => {
   const phases = [];
   const fallback = global.fetch.getMockImplementation();

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Maximize, Monitor, Tablet } from "lucide-react";
 import SiriusAvatar from "@/components/SiriusAvatar";
 import { PORTRAIT_PATH, PORTRAIT_TABLET_PATH, watchPortrait } from "@/portraitRemote";
 import { usePortraitTabletVoice } from "@/portraitTabletVoice";
@@ -44,10 +45,10 @@ function TabletPortrait({ user }) {
   return (
     <PortraitScreenLayout phase={phase} mode="tablet">
       <div className="sirius-portrait-controls">
-        {phase === "idle" && <button type="button" className="profile-btn" onClick={start}>Parler</button>}
-        {phase === "listening" && <button type="button" className="profile-btn" onClick={send}>Envoyer la question</button>}
-        {phase !== "idle" && <button type="button" className="profile-btn" onClick={stop}>{answer ? "Arrêter la voix" : "Annuler"}</button>}
-        {phase === "idle" && answer && <button type="button" className="profile-btn" onClick={replay}>Lire la réponse</button>}
+        {phase === "idle" && <button type="button" className="sirius-portrait-btn primary" onClick={start}>Parler</button>}
+        {phase === "listening" && <button type="button" className="sirius-portrait-btn primary" onClick={send}>Envoyer la question</button>}
+        {phase !== "idle" && <button type="button" className="sirius-portrait-btn" onClick={stop}>{answer ? "Arrêter la voix" : "Annuler"}</button>}
+        {phase === "idle" && answer && <button type="button" className="sirius-portrait-btn" onClick={replay}>Lire la réponse</button>}
       </div>
       {error && <p role="alert">{error}</p>}
       {!answer && !error && <p>Le micro s’ouvre uniquement quand vous touchez « Parler ». Votre question est envoyée après {VOICE_SAMPLE_MAX_SECONDS} secondes au plus.</p>}
@@ -73,10 +74,13 @@ function PortraitScreenLayout({ phase, mode, children }) {
     <main className="sirius-portrait-screen">
       <header>
         <h1>ΣIRIUS</h1>
-        <a href={mode === "remote" ? PORTRAIT_TABLET_PATH : PORTRAIT_PATH}>
+        <a className="sirius-portrait-btn" href={mode === "remote" ? PORTRAIT_TABLET_PATH : PORTRAIT_PATH}>
+          {mode === "remote" ? <Tablet size={16} aria-hidden="true" /> : <Monitor size={16} aria-hidden="true" />}
           {mode === "remote" ? "Mode tablette avec voix" : "Mode écran déporté"}
         </a>
-        <button type="button" className="profile-btn" onClick={enterFullscreen}>Plein écran</button>
+        <button type="button" className="sirius-portrait-btn" onClick={enterFullscreen}>
+          <Maximize size={16} aria-hidden="true" />Plein écran
+        </button>
       </header>
       <div className="sirius-portrait-stage">
         {phase !== "off" && <SiriusAvatar speaking={phase === "speaking"} />}
