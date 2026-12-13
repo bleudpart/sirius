@@ -144,6 +144,8 @@ Le noyau animé reste au centre de l’accueil. Le bouton **ΣIRIUS** (icône vi
 côté du noyau ouvre un panneau indépendant ; le portrait ne se charge qu’à
 l’ouverture et s’anime pendant les réponses vocales. La tête et sa couronne sont
 cadrées en gros plan, dans le panneau comme en plein écran.
+La page du portrait reprend le fond noir et les accents dorés du HUD ; le visage
+garde ses couleurs naturelles avec un effet lumineux discret.
 
 **Raspberry Pi — écran déporté.** Ouvrez [la page du portrait](https://sirius-assistant.fr/visage)
 dans Chromium et connectez-vous au même compte ΣIRIUS Cloud que celui lié au PC.
