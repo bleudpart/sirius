@@ -83,7 +83,15 @@ function PortraitScreenLayout({ phase, mode, children }) {
         </button>
       </header>
       <div className="sirius-portrait-stage">
-        {phase !== "off" && <SiriusAvatar speaking={phase === "speaking"} />}
+        {phase !== "off" && (
+          <>
+            <div className="sirius-portrait-rings" aria-hidden="true">
+              <img src="/holo/ring-gold.png" alt="" className="outer" draggable={false} />
+              <img src="/holo/ring-gold.png" alt="" className="inner" draggable={false} />
+            </div>
+            <SiriusAvatar speaking={phase === "speaking"} />
+          </>
+        )}
       </div>
       <footer>
         <p role="status">{labels[phase]}</p>

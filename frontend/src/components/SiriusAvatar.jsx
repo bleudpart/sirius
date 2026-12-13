@@ -26,6 +26,27 @@ function decodeCrops(crops = []) {
   }));
 }
 
+// Remplace le halo bleu de l'image d'origine par un noir chaud ; la peau, l'or et le blanc ont un rouge ≥ bleu.
+function removeBlueHalo(image) {
+  const canvas = document.createElement("canvas");
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return image;
+  context.drawImage(image, 0, 0);
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+  const data = pixels.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const weight = Math.min(1, Math.max(0, (data[i + 2] - r - 6) / 34));
+    if (!weight) continue;
+    data[i + 1] += (r * 0.9 - data[i + 1]) * weight;
+    data[i + 2] += (r * 0.75 - data[i + 2]) * weight;
+  }
+  context.putImageData(pixels, 0, 0);
+  return canvas;
+}
+
 function smoothstep(value, min, max) {
   return MathUtils.smoothstep(value, min, max);
 }
@@ -134,6 +155,7 @@ export default function SiriusAvatar({ speaking = false }) {
           canvas.height = originalImage.height;
           const context = canvas.getContext("2d");
           if (!context) throw new Error("Impossible de préparer la texture du visage de ΣIRIUS.");
+          const baseImage = removeBlueHalo(originalImage);
           texture = new CanvasTexture(canvas);
           texture.flipY = originalTexture.flipY;
           texture.colorSpace = originalTexture.colorSpace;
@@ -142,7 +164,7 @@ export default function SiriusAvatar({ speaking = false }) {
 
           const paint = (blink, mouth) => {
             context.clearRect(0, 0, canvas.width, canvas.height);
-            context.drawImage(originalImage, 0, 0);
+            context.drawImage(baseImage, 0, 0);
             if (mouth > 0 && mouths.length === 2) {
               const [half, open] = mouths;
               context.save();

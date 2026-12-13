@@ -1213,9 +1213,11 @@ body.hud-minimal .antique-jar { display: none; }
 .sirius-portrait-screen {
   position: relative;
   isolation: isolate;
+  box-sizing: border-box;
   min-height: 100dvh;
   display: grid;
   grid-template-rows: auto minmax(180px, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 48px clamp(20px, 3vw, 32px) 24px;
   background:
@@ -1313,17 +1315,90 @@ body:has(:fullscreen) .auth-chip { display: none; }
   place-items: center;
   min-height: 0;
   position: relative;
+  container-type: size;
+  overflow: hidden;
+  border-radius: 18px;
+  background: radial-gradient(ellipse at 50% 42%, #19160f, #010307 72%);
+}
+/* Reflet des anneaux dorés du HUD derrière la tête : le portrait est fusionné en « lighten »,
+   donc les anneaux ne ressortent que sur le fond sombre, jamais devant le visage. */
+.sirius-portrait-rings {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+/* Anneaux du HUD placés comme un astre, haut à droite : la tête (plus claire) le masque en partie grâce au « lighten ». */
+.sirius-portrait-rings {
+  --astre-x: 82%;
+  --astre-y: 21%;
+  --astre-size: min(36cqh, 30cqw);
+  isolation: isolate;
+}
+.sirius-portrait-rings img,
+.sirius-portrait-rings::before,
+.sirius-portrait-rings::after {
+  position: absolute;
+  left: var(--astre-x);
+  top: var(--astre-y);
+}
+.sirius-portrait-rings img {
+  width: var(--astre-size);
+  height: auto;
+  max-width: none;
+  opacity: .62;
+  filter: drop-shadow(0 0 24px rgba(242, 217, 154, .6));
+  animation: coreSpin 40s linear infinite;
+}
+.sirius-portrait-rings img.inner {
+  width: calc(var(--astre-size) * .72);
+  opacity: .5;
+  animation-name: coreSpinRev;
+  animation-duration: 26s;
+}
+/* Disque lumineux au centre, comme un soleil voilé. */
+.sirius-portrait-rings::before {
+  content: "";
+  z-index: -1;
+  width: calc(var(--astre-size) * .36);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 42% 38%, #fff6dc, #f2d99a 30%, rgba(216, 169, 64, .55) 62%, transparent 72%);
+  box-shadow: 0 0 40px 12px rgba(242, 217, 154, .35);
+  opacity: .8;
+  animation: astrePulse 6s ease-in-out infinite;
+}
+/* Couronne de lumière autour de l'astre. */
+.sirius-portrait-rings::after {
+  content: "";
+  z-index: -2;
+  width: calc(var(--astre-size) * 2);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(242, 217, 154, .22), rgba(216, 184, 117, .08) 32%, transparent 62%);
+}
+@keyframes astrePulse {
+  0%, 100% { opacity: .72; }
+  50% { opacity: .92; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sirius-portrait-rings img { animation: none; transform: translate(-50%, -50%); }
+  .sirius-portrait-rings::before { animation: none; }
 }
 .sirius-portrait-stage .sirius-avatar-viewport {
   position: absolute;
   inset: 0;
   aspect-ratio: auto;
   border-radius: 18px;
-  background: radial-gradient(ellipse at 50% 42%, #19160f, #010307 72%);
+  background: transparent;
+  mix-blend-mode: lighten;
 }
 .sirius-portrait-screen .sirius-avatar-viewport :is(canvas, img) {
   filter: grayscale(.1) saturate(.85) brightness(1.06)
     drop-shadow(0 0 12px rgba(216, 184, 117, .2));
+  -webkit-mask-image: linear-gradient(to bottom, #000 62%, transparent 94%);
+  mask-image: linear-gradient(to bottom, #000 62%, transparent 94%);
 }
 .sirius-portrait-screen .sirius-avatar-viewport::before {
   background: linear-gradient(to bottom, transparent 43%, rgba(242, 217, 154, .1) 50%, transparent 56%);
@@ -1332,15 +1407,25 @@ body:has(:fullscreen) .auth-chip { display: none; }
   background: repeating-linear-gradient(to bottom, rgba(242, 217, 154, .025) 0 1px, transparent 1px 4px);
 }
 .sirius-portrait-screen footer {
+  position: relative;
+  z-index: 3;
   justify-self: center;
-  width: min(720px, 100%);
-  padding: 10px 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 14px;
+  width: fit-content;
+  max-width: min(640px, 100%);
+  margin-top: -44px;
+  padding: 6px 8px 6px 18px;
   border: 1px solid var(--gold-dim);
-  border-radius: 24px;
-  background: rgba(1, 3, 7, .92);
+  border-radius: 28px;
+  background: rgba(1, 3, 7, .78);
   text-align: center;
 }
 .sirius-portrait-screen footer [role="status"] {
+  margin: 0;
   color: var(--gold-light);
   font-weight: 600;
 }
@@ -1354,8 +1439,17 @@ body:has(:fullscreen) .auth-chip { display: none; }
   background: var(--gold);
   box-shadow: 0 0 8px var(--gold-glow);
 }
-.sirius-portrait-screen footer p { margin: 6px auto; max-width: 62ch; }
-.sirius-portrait-screen footer details { margin-top: 8px; }
+.sirius-portrait-screen footer .sirius-portrait-controls { gap: 8px; }
+.sirius-portrait-screen footer .sirius-portrait-controls .sirius-portrait-btn { min-height: 38px; }
+.sirius-portrait-screen footer p:not([role="status"]) {
+  flex-basis: 100%;
+  margin: 0 auto 2px;
+  max-width: 62ch;
+  font-size: 12px;
+  color: rgba(238, 233, 223, .6);
+}
+.sirius-portrait-screen footer details { flex-basis: 100%; margin-bottom: 4px; }
+.sirius-portrait-screen footer details p { max-height: 30vh; overflow: auto; text-align: left; }
 .sirius-portrait-screen footer summary { cursor: pointer; color: var(--gold-light); }
 .sirius-portrait-screen footer summary:focus-visible { outline: 2px solid var(--gold-light); outline-offset: 3px; }
 .sirius-portrait-screen [role="alert"],
