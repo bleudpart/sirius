@@ -53,6 +53,12 @@ sudo systemctl restart sirius
 
 Ne commitez jamais ces secrets. Le fichier appartient à `root`, mode `600`. Le script ajoute `SIRIUS_DATA_DIR=/var/lib/sirius`. Si `MONGO_URL` n’est pas défini, les données vivent en SQLite sur le VPS dans `/var/lib/sirius`.
 
+Adresse du compte administrateur : renseignez le secret GitHub `SIRIUS_ADMIN_EMAIL`
+(Settings → Secrets and variables → Actions), puis relancez « Deploy Hetzner ».
+Le déploiement l’écrit dans `ADMIN_EMAIL` sans l’afficher. Quand l’adresse change,
+la ligne `ADMIN_PASSWORD` est mise en commentaire pour conserver le mot de passe
+du compte qui devient administrateur.
+
 Le service Hetzner active `SIRIUS_REQUIRE_CONFIGURED_MONGO=1` par un fichier
 systemd géré par le déploiement. Si `MONGO_URL` est défini et MongoDB est
 injoignable au démarrage, le serveur conserve MongoDB au lieu de basculer

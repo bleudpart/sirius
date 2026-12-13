@@ -12,6 +12,7 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 SSH_SETUP = ROOT / "deploy" / "hetzner" / "setup-ssh.sh"
 SSH_RETRY = ROOT / "deploy" / "hetzner" / "retry-ssh.sh"
 HERMES_SETUP = ROOT / "deploy" / "hetzner" / "configure-hermes.sh"
+ADMIN_SETUP = ROOT / "deploy" / "hetzner" / "configure-admin.sh"
 
 
 def load_workflow(name):
@@ -55,7 +56,8 @@ def test_deployment_requires_the_reusable_audit_and_valid_secrets():
     transfer = next(step["run"] for step in deploy["jobs"]["deploy"]["steps"]
                     if step.get("name") == "Transfer website")
     assert "scp" in transfer
-    assert transfer.count("bash deploy/hetzner/retry-ssh.sh timeout ") == 2
+    assert transfer.count("bash deploy/hetzner/retry-ssh.sh timeout ") == 3
+    assert "$remote_dir/admin-email" in transfer
     remote = next(
         step["run"] for step in deploy["jobs"]["deploy"]["steps"]
         if step.get("name") == "Deploy on Hetzner VPS"
@@ -311,3 +313,35 @@ def test_hermes_key_is_generated_once_on_the_server_without_being_printed(tmp_pa
     existing.write_text("HERMES_API_KEY=deja-choisie\n", newline="\n")
     subprocess.run([bash, str(HERMES_SETUP), existing.as_posix()], env=environment, check=True)
     assert existing.read_text(encoding="utf-8") == "HERMES_API_KEY=deja-choisie\n"
+
+def test_admin_email_secret_updates_env_without_printing_it(tmp_path):
+    bash = shutil.which("bash")
+    if not bash and os.name == "nt":
+        candidate = Path(r"C:\Program Files\Git\bin\bash.exe")
+        bash = str(candidate) if candidate.is_file() else None
+    if not bash:
+        pytest.skip("Bash requis pour tester la configuration administrateur")
+    shim = tmp_path / "bin"
+    shim.mkdir()
+    (shim / "python3").write_text(f'#!/usr/bin/env bash\nexec "{Path(os.sys.executable).as_posix()}" "$@"\n', newline="\n")
+    (shim / "python3").chmod(0o755)
+    environment = {**os.environ, "PATH": f"{shim}{os.pathsep}{os.environ['PATH']}"}
+    env_file = tmp_path / "sirius.env"
+    env_file.write_text("MONGO_URL=mongodb://db\nADMIN_EMAIL=ancien@example.test\nADMIN_PASSWORD=secret\n", newline="\n")
+    email_file = tmp_path / "admin-email"
+    email_file.write_text("Patron@Example.TEST\n", newline="\n")
+
+    runs = [subprocess.run([bash, str(ADMIN_SETUP), env_file.as_posix(), email_file.as_posix()],
+                           env=environment, capture_output=True, text=True) for _ in range(2)]
+
+    assert all(run.returncode == 0 for run in runs), [run.stderr for run in runs]
+    assert all("patron@example.test" not in (run.stdout + run.stderr).lower() for run in runs)
+    assert env_file.read_text(encoding="utf-8").splitlines() == [
+        "MONGO_URL=mongodb://db", "ADMIN_EMAIL=patron@example.test", "#ADMIN_PASSWORD=secret",
+    ]
+
+    email_file.write_text("pas une adresse\nADMIN_EMAIL=x@y.z", newline="\n")
+    invalid = subprocess.run([bash, str(ADMIN_SETUP), env_file.as_posix(), email_file.as_posix()],
+                             env=environment, capture_output=True, text=True)
+    assert invalid.returncode != 0
+    assert "ADMIN_EMAIL=patron@example.test" in env_file.read_text(encoding="utf-8")

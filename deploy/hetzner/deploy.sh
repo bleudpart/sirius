@@ -84,6 +84,15 @@ if [[ -f /etc/sirius/backup.env ]]; then
 fi
 
 if [[ -n "$FRONTEND_ARCHIVE" ]]; then
+  ADMIN_EMAIL_FILE="$(dirname "$FRONTEND_ARCHIVE")/admin-email"
+  if [[ -f "$ADMIN_EMAIL_FILE" ]]; then
+    bash "$APP_DIR/deploy/hetzner/configure-admin.sh" /etc/sirius/sirius.env "$ADMIN_EMAIL_FILE" || ADMIN_STATUS=$?
+    rm -f -- "$ADMIN_EMAIL_FILE"
+    [[ -z "${ADMIN_STATUS:-}" ]] || exit "$ADMIN_STATUS"
+  fi
+fi
+
+if [[ -n "$FRONTEND_ARCHIVE" ]]; then
   echo "==> Publication du site statique"
   install -d -m 0755 "$WEB_DIR/releases" "$WEB_DIR/assets/static"
   STAGING_DIR="$(mktemp -d "$WEB_DIR/releases/.incoming.XXXXXX")"

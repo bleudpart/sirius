@@ -76,6 +76,7 @@ jobs:
         env:
           HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
           HETZNER_USER: ${{ secrets.HETZNER_USER }}
+          SIRIUS_ADMIN_EMAIL: ${{ secrets.SIRIUS_ADMIN_EMAIL }}
         run: |
           set -euo pipefail
           target="$HETZNER_USER@$HETZNER_HOST"
@@ -92,6 +93,12 @@ jobs:
           )
           bash deploy/hetzner/retry-ssh.sh timeout 2m ssh "${ssh_options[@]}" "$target" "mkdir -p -- '$remote_dir'"
           bash deploy/hetzner/retry-ssh.sh timeout 10m scp "${ssh_options[@]}" frontend-web.tar.gz "$target:$remote_dir/frontend-web.tar.gz"
+          if [ -n "$SIRIUS_ADMIN_EMAIL" ]; then
+            admin_file="$RUNNER_TEMP/admin-email"
+            (umask 077; printf '%s' "$SIRIUS_ADMIN_EMAIL" > "$admin_file")
+            bash deploy/hetzner/retry-ssh.sh timeout 2m scp "${ssh_options[@]}" "$admin_file" "$target:$remote_dir/admin-email"
+            rm -f "$admin_file"
+          fi
       - name: Deploy on Hetzner VPS
         env:
           HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
