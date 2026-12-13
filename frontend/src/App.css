@@ -1275,7 +1275,7 @@ body.hud-minimal .antique-jar { display: none; }
   letter-spacing: .08em;
   text-shadow: 0 0 14px var(--gold-glow);
 }
-.sirius-portrait-share a { color: #91e6f2; text-decoration: underline; }
+.sirius-portrait-share a { color: var(--gold-light); text-decoration: underline; }
 .sirius-portrait-btn {
   display: inline-flex;
   align-items: center;

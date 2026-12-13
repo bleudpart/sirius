@@ -48,11 +48,11 @@ export default function SiriusAvatar({ speaking = false }) {
     let observer;
     const scene = new Scene();
     scene.add(new AmbientLight(0xffefd7, 1.15));
-    scene.add(new HemisphereLight(0xc9f7ff, 0x15202b, 1.5));
+    scene.add(new HemisphereLight(0xfff4e4, 0x1c1810, 1.5));
     const keyLight = new DirectionalLight(0xffe6bd, 3.2);
     keyLight.position.set(-2.2, 2.7, 4);
     scene.add(keyLight);
-    const fillLight = new DirectionalLight(0x74d9f0, 2.3);
+    const fillLight = new DirectionalLight(0xf3e6d2, 2.1);
     fillLight.position.set(2.5, 0.2, 3);
     scene.add(fillLight);
     const camera = new OrthographicCamera();
