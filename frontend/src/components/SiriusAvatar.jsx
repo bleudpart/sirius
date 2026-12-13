@@ -8,6 +8,15 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 const MODEL_URL = `${process.env.PUBLIC_URL || ""}/avatars/sirius-mature-parle.glb`;
 const POSTER_URL = `${process.env.PUBLIC_URL || ""}/avatars/sirius-mature.png`;
 
+// Cadre commun au modèle et à l'image de secours, exprimé en fractions de la hauteur d'origine.
+const MODEL_HEIGHT = 2.77;
+const POSTER_ASPECT = 3 / 2;
+const HEAD_FRAME = { width: 0.53, height: 0.64, centerY: 0.31 };
+const POSTER_FRAME_STYLE = {
+  width: `min(${100 * POSTER_ASPECT / HEAD_FRAME.width}cqw, ${100 * POSTER_ASPECT / HEAD_FRAME.height}cqh)`,
+  transform: `translate(-50%, -${100 * HEAD_FRAME.centerY}%)`,
+};
+
 function decodeCrops(crops = []) {
   return Promise.all(crops.map(async (crop) => {
     const image = new Image();
@@ -46,17 +55,17 @@ export default function SiriusAvatar({ speaking = false }) {
     const fillLight = new DirectionalLight(0x74d9f0, 2.3);
     fillLight.position.set(2.5, 0.2, 3);
     scene.add(fillLight);
-    const camera = new OrthographicCamera(-1.4, 1.4, 1.4, -1.4, 0.1, 25);
-    camera.position.z = 6;
+    const camera = new OrthographicCamera();
+    camera.position.set(0, MODEL_HEIGHT * (0.5 - HEAD_FRAME.centerY), 6);
 
     const resize = () => {
       if (!renderer) return;
       const { width, height } = host.getBoundingClientRect();
       if (!width || !height) return;
       renderer.setSize(width, height, false);
-      if (portrait) portrait.scale.setScalar(0.82 * MathUtils.clamp(height / 500, 1, 1.22));
-      const halfHeight = 1.4;
-      const halfWidth = halfHeight * width / height;
+      const aspect = width / height;
+      const halfHeight = MODEL_HEIGHT / 2 * Math.max(HEAD_FRAME.height, HEAD_FRAME.width / aspect);
+      const halfWidth = halfHeight * aspect;
       camera.left = -halfWidth;
       camera.right = halfWidth;
       camera.top = halfHeight;
@@ -112,7 +121,6 @@ export default function SiriusAvatar({ speaking = false }) {
           .every((name) => Number.isInteger(targets?.[name]))) {
           throw new Error("Le modèle ΣIRIUS n'inclut pas les morphs de la glotte et du cou.");
         }
-        portrait.scale.setScalar(0.82);
         scene.add(gltf.scene);
 
         const { naturalLids = [], closedEyes = [], mouthFrames = [] } = portrait.userData;
@@ -267,7 +275,7 @@ export default function SiriusAvatar({ speaking = false }) {
       aria-label="Portrait animé de ΣIRIUS"
       role="img"
     >
-      {modelState !== "ready" && <img src={POSTER_URL} alt="" draggable={false} />}
+      {modelState !== "ready" && <img src={POSTER_URL} alt="" draggable={false} style={POSTER_FRAME_STYLE} />}
     </div>
   );
 }

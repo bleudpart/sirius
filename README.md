@@ -142,7 +142,8 @@ Si l'espace manque, l'accueil défile au-dessus du menu ; le halo cyan du noyau
 reste animé et fondu, sans disque supplémentaire au centre.
 Le noyau animé reste au centre de l’accueil. Le bouton **ΣIRIUS** (icône visage) à
 côté du noyau ouvre un panneau indépendant ; le portrait ne se charge qu’à
-l’ouverture et s’anime pendant les réponses vocales.
+l’ouverture et s’anime pendant les réponses vocales. La tête et sa couronne sont
+cadrées en gros plan, dans le panneau comme en plein écran.
 
 **Raspberry Pi — écran déporté.** Ouvrez [la page du portrait](https://sirius-assistant.fr/visage)
 dans Chromium et connectez-vous au même compte ΣIRIUS Cloud que celui lié au PC.
