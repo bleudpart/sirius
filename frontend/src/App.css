@@ -1334,6 +1334,9 @@ body:has(:fullscreen) .auth-chip { display: none; }
   --astre-size: min(36cqh, 30cqw);
   isolation: isolate;
 }
+@container (max-aspect-ratio: 3 / 4) {
+  .sirius-portrait-rings { --astre-x: 84%; --astre-y: 11%; }
+}
 .sirius-portrait-rings img,
 .sirius-portrait-rings::before,
 .sirius-portrait-rings::after {
@@ -1355,18 +1358,18 @@ body:has(:fullscreen) .auth-chip { display: none; }
   animation-name: coreSpinRev;
   animation-duration: 26s;
 }
-/* Disque lumineux au centre, comme un soleil voilé. */
+/* Cœur bleu au centre, comme le réacteur du HUD. */
 .sirius-portrait-rings::before {
   content: "";
   z-index: -1;
-  width: calc(var(--astre-size) * .36);
+  width: calc(var(--astre-size) * .4);
   aspect-ratio: 1;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  background: radial-gradient(circle at 42% 38%, #fff6dc, #f2d99a 30%, rgba(216, 169, 64, .55) 62%, transparent 72%);
-  box-shadow: 0 0 40px 12px rgba(242, 217, 154, .35);
-  opacity: .8;
-  animation: astrePulse 6s ease-in-out infinite;
+  background: radial-gradient(circle, #f2feff, var(--sirius-cyan-bright, #d3faff) 18%, var(--sirius-cyan, #91e6f2) 42%, rgba(0, 151, 205, .45) 62%, transparent 72%);
+  box-shadow: 0 0 34px 10px rgba(145, 230, 242, .38);
+  opacity: .85;
+  animation: astrePulse 4s ease-in-out infinite;
 }
 /* Couronne de lumière autour de l'astre. */
 .sirius-portrait-rings::after {
@@ -1388,7 +1391,7 @@ body:has(:fullscreen) .auth-chip { display: none; }
 }
 .sirius-portrait-stage .sirius-avatar-viewport {
   position: absolute;
-  inset: 0;
+  inset: 0 0 9% 0;
   aspect-ratio: auto;
   border-radius: 18px;
   background: transparent;
