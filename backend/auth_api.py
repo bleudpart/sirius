@@ -213,6 +213,10 @@ def _public_user(document: dict) -> dict:
     }
 
 
+def _configured_admin_email() -> str:
+    return (os.getenv("ADMIN_EMAIL") or os.getenv("SIRIUS_LOCAL_EMAIL") or LEGACY_UID).strip().lower()
+
+
 def _mfa_cipher():
     return Fernet(base64.urlsafe_b64encode(hashlib.sha256(_AUTH_SECRET).digest()))
 
@@ -324,6 +328,13 @@ async def require_user(request: Request, db=None) -> dict:
         stored = await db.users.find_one({"user_id": user["user_id"]})
         if not stored or stored.get("disabled"):
             raise HTTPException(status_code=401, detail="Compte indisponible.")
+        stored_email = str(stored.get("email") or "").strip().lower()
+        if stored_email == _configured_admin_email() and stored.get("role") != "admin":
+            await db.users.update_one(
+                {"user_id": user["user_id"]},
+                {"$set": {"role": "admin", "updated_at": datetime.now(timezone.utc)}},
+            )
+            stored["role"] = "admin"
         from provider_access import activate_trial, bind_user
         seen_activity = stored.get("last_activity")
         tracking_started = stored.get("inactivity_tracking_started_at")
@@ -369,7 +380,7 @@ async def seed_admin_and_indexes(db):
     await _ensure_unique_index(db.users, "user_id")
     await db.login_attempts.create_index("expires_at", expireAfterSeconds=0)
     await db.password_reset_codes.create_index("expires_at", expireAfterSeconds=0)
-    admin_email = (os.getenv("ADMIN_EMAIL") or os.getenv("SIRIUS_LOCAL_EMAIL") or LEGACY_UID).strip().lower()
+    admin_email = _configured_admin_email()
     admin_password = (os.getenv("ADMIN_PASSWORD") or os.getenv("SIRIUS_LOCAL_PASSWORD") or "").strip()
     existing = await db.users.find_one({"email": admin_email})
     now = datetime.now(timezone.utc)
@@ -436,7 +447,7 @@ def make_auth_router(db):
     async def local_session(request: Request, response: Response):
         if not is_direct_local_request(request):
             raise HTTPException(status_code=403, detail="Session automatique réservée à la machine locale.")
-        email = (os.getenv("ADMIN_EMAIL") or os.getenv("SIRIUS_LOCAL_EMAIL") or LEGACY_UID).strip().lower()
+        email = _configured_admin_email()
         user = await db.users.find_one({"email": email})
         if not user:
             raise HTTPException(status_code=503, detail="Compte administrateur non configuré.")
@@ -448,7 +459,7 @@ def make_auth_router(db):
     async def local_login(data: LocalLoginRequest, request: Request, response: Response):
         if not is_direct_local_request(request):
             raise HTTPException(status_code=403, detail="Connexion locale réservée à la machine locale.")
-        email = (os.getenv("ADMIN_EMAIL") or os.getenv("SIRIUS_LOCAL_EMAIL") or LEGACY_UID).strip().lower()
+        email = _configured_admin_email()
         user = await db.users.find_one({"email": email})
         if not user or user.get("disabled") or not _password_valid(data.password, user.get("password_hash") or ""):
             raise HTTPException(status_code=401, detail="Mot de passe local incorrect.")

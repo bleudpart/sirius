@@ -65,6 +65,20 @@ def test_admin_is_never_locked(db):
     assert client_for(db, account("boss", days_ago=90, role="admin")).get("/api/chat/ping").status_code == 200
 
 
+def test_configured_cloud_admin_is_reconciled_before_access_gate(db, monkeypatch):
+    monkeypatch.setenv("ADMIN_EMAIL", "owner@example.test")
+    owner = account("configured-owner", days_ago=90)
+    owner["email"] = "OWNER@example.test"
+    client = client_for(db, owner)
+
+    response = client.get("/api/access/status")
+
+    assert response.status_code == 200
+    assert response.json()["state"] == "admin"
+    assert response.json()["allowed"] is True
+    assert asyncio.run(db.users.find_one({"user_id": owner["user_id"]}))["role"] == "admin"
+
+
 @pytest.mark.parametrize("license_doc,allowed", [
     ({"tier": "lifetime", "status": "active"}, True),
     ({"tier": "standard", "status": "refunded"}, False),
