@@ -144,8 +144,17 @@ Le noyau animé reste au centre de l’accueil. Le bouton **ΣIRIUS** (icône vi
 côté du noyau ouvre un panneau indépendant ; le portrait ne se charge qu’à
 l’ouverture et s’anime pendant les réponses vocales. La tête et sa couronne sont
 cadrées en gros plan, dans le panneau comme en plein écran.
-La page du portrait reprend le fond noir et les accents dorés du HUD ; le visage
-garde ses couleurs naturelles avec un effet lumineux discret.
+Le portrait conserve la carnation naturelle et mate de ΣIRIUS. Une armure noir
+et or « façon Iron Man » couvre les tempes, les joues, la mâchoire et le menton ;
+la palette reste noir et or, sans bleu. Le rendu React Three Fiber
+(`SiriusAvatar3D`) suit l’état de l’assistant : repos, écoute (tête légèrement
+inclinée), réflexion (voyants des tempes qui pulsent, sourcils) et parole. En
+parole, la bouche suit le volume réel de la voix Google ou Gemini ; pour les
+autres voix, un rythme de parole simulé prend le relais. Seules les déformations
+utilisées sont chargées. Si le rendu 3D ne se charge pas, une image fixe conserve
+le même cadrage. Pour afficher dans la console les os, les morph targets et la
+correspondance utilisée, exécutez `localStorage.sirius_avatar_debug = "1"` puis
+rechargez la page (diagnostic automatique en développement).
 
 **Raspberry Pi — écran déporté.** Ouvrez [la page du portrait](https://sirius-assistant.fr/visage)
 dans Chromium et connectez-vous au même compte ΣIRIUS Cloud que celui lié au PC.

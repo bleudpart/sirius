@@ -10,6 +10,8 @@ const bands = EQUALIZER_BANDS.map(band => band.key);
 export const FLAT_EQUALIZER = Object.fromEntries(bands.map(key => [key, 0]));
 const activeGraphs = new Set();
 let context;
+// Analyseur partagé, branché en dérivation après l'égaliseur : il alimente le lip-sync de l'avatar.
+export const voiceAnalyserRef = { current: null };
 
 function normalize(value) {
   return Object.fromEntries(bands.map(key => [key,
@@ -54,6 +56,12 @@ export async function connectVoiceEqualizer(audio) {
   }
   context ||= new AudioContext();
   await context.resume();
+  if (!voiceAnalyserRef.current && context.createAnalyser) {
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 512;
+    analyser.smoothingTimeConstant = 0.5;
+    voiceAnalyserRef.current = analyser;
+  }
   const source = context.createMediaElementSource(audio);
   const headroom = context.createGain();
   const filters = EQUALIZER_BANDS.map(({ type, frequency, q }) => {
@@ -64,8 +72,10 @@ export async function connectVoiceEqualizer(audio) {
     return filter;
   });
   source.connect(headroom);
-  [headroom, ...filters].reduce((previous, next) => { previous.connect(next); return next; })
-    .connect(context.destination);
+  const output = [headroom, ...filters].reduce((previous, next) => { previous.connect(next); return next; });
+  output.connect(context.destination);
+  const analyser = voiceAnalyserRef.current;
+  analyser && output.connect(analyser);
   const graph = { filters, headroom };
   apply(graph, config);
   activeGraphs.add(graph);

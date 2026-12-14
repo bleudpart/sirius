@@ -1114,7 +1114,7 @@ body.hud-minimal .antique-jar { display: none; }
   container-type: size;
   overflow: hidden;
   border-radius: 12px;
-  background: radial-gradient(ellipse at 50% 42%, #0c2e3b 0, #05131e 72%);
+  background: radial-gradient(ellipse at 50% 42%, #21180d 0, #080604 72%);
 }
 @media (min-width: 1200px) and (min-height: 600px) {
   .sirius-avatar-actions {
@@ -1142,8 +1142,7 @@ body.hud-minimal .antique-jar { display: none; }
   display: block;
   width: 100%;
   height: 100%;
-  filter: grayscale(.48) sepia(.4) hue-rotate(145deg) saturate(1.2) brightness(1.12) contrast(1.04)
-    drop-shadow(0 0 12px rgba(80, 225, 255, .4));
+  filter: drop-shadow(0 0 12px rgba(216, 184, 117, .2));
 }
 .sirius-avatar-viewport img {
   inset: auto;
@@ -1164,9 +1163,9 @@ body.hud-minimal .antique-jar { display: none; }
   background: linear-gradient(
     to bottom,
     transparent 0%,
-    rgba(73, 226, 255, .025) 43%,
-    rgba(73, 226, 255, .2) 50%,
-    rgba(73, 226, 255, .035) 56%,
+    rgba(242, 217, 154, .025) 43%,
+    rgba(242, 217, 154, .12) 50%,
+    rgba(242, 217, 154, .035) 56%,
     transparent 100%
   );
   transform: translateY(-100%);
@@ -1175,8 +1174,8 @@ body.hud-minimal .antique-jar { display: none; }
 }
 .sirius-avatar-viewport::after {
   background:
-    repeating-linear-gradient(to bottom, rgba(132, 237, 255, .045) 0 1px, transparent 1px 4px),
-    linear-gradient(110deg, transparent 25%, rgba(79, 220, 255, .07) 50%, transparent 76%);
+    repeating-linear-gradient(to bottom, rgba(242, 217, 154, .035) 0 1px, transparent 1px 4px),
+    linear-gradient(110deg, transparent 25%, rgba(242, 217, 154, .05) 50%, transparent 76%);
   opacity: .7;
   mix-blend-mode: screen;
 }
@@ -1201,7 +1200,7 @@ body.hud-minimal .antique-jar { display: none; }
   display: flex;
   flex-direction: column;
   border-radius: 0;
-  background: #05131e;
+  background: #080604;
 }
 .sirius-avatar-panel.is-expanded .sirius-avatar-viewport {
   flex: 1;
@@ -1398,8 +1397,6 @@ body:has(:fullscreen) .auth-chip { display: none; }
   mix-blend-mode: lighten;
 }
 .sirius-portrait-screen .sirius-avatar-viewport :is(canvas, img) {
-  filter: grayscale(.1) saturate(.85) brightness(1.06)
-    drop-shadow(0 0 12px rgba(216, 184, 117, .2));
   -webkit-mask-image: linear-gradient(to bottom, #000 62%, transparent 94%);
   mask-image: linear-gradient(to bottom, #000 62%, transparent 94%);
 }

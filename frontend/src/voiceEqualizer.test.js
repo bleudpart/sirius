@@ -48,3 +48,19 @@ test("routes audio through six actual filters with headroom, live updates and cl
   disconnect();
   graphs.forEach(n => expect(n.disconnect).toHaveBeenCalledTimes(1));
 });
+
+test("taps the equalised output into one shared analyser for the avatar lip-sync", async () => {
+  const analyser = node();
+  const AudioContext = window.AudioContext;
+  window.AudioContext = jest.fn(() => ({ ...AudioContext(), createAnalyser: jest.fn(() => analyser) }));
+  let isolated;
+  jest.isolateModules(() => { isolated = require("./voiceEqualizer"); });
+  await isolated.connectVoiceEqualizer({});
+  await isolated.connectVoiceEqualizer({});
+  expect(isolated.voiceAnalyserRef.current).toBe(analyser);
+  expect(analyser.fftSize).toBe(512);
+  const outputs = graphs.filter(n => n.type === "highshelf");
+  expect(outputs).toHaveLength(2);
+  outputs.forEach(output => expect(output.connect).toHaveBeenCalledWith(analyser));
+  expect(analyser.connect).not.toHaveBeenCalled();
+});

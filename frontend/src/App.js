@@ -46,7 +46,7 @@ import { useHaccpRelevePrintRelay } from "./haccpRelevePrinter";
 import useMailCache from "@/hooks/useMailCache";
 import { App as CapacitorApp } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
-import { isWhisperHallucination, microphoneConstraints, requestMicrophoneStream, scheduleHandsFreeRetry, stopRecorderAfterSilence, useServerTranscription } from "@/microphoneCapture";
+import { CONVERSATION_MAX_RETRIES, CONVERSATION_RETRY_MS, isPermanentVoiceError, isWhisperHallucination, microphoneConstraints, requestMicrophoneStream, scheduleHandsFreeRetry, stopRecorderAfterSilence, useServerTranscription } from "@/microphoneCapture";
 import PushToTalkButton from "@/components/PushToTalkButton";
 import VoiceSessionControls from "@/components/VoiceSessionControls";
 import VoiceDiagnosticPanel from "@/components/VoiceDiagnosticPanel";
@@ -103,7 +103,7 @@ import { parseMemorizeCommand } from "@/memoryCommand";
 import LanguageSwitcher from "@/i18n/LanguageSwitcher";
 import { PORTRAIT_SCREEN_URL, portraitCommand, portraitPhase, usePortraitBroadcast } from "@/portraitRemote";
 
-const SiriusAvatar = lazy(() => import("@/components/SiriusAvatar"));
+const SiriusAvatar3D = lazy(() => import("@/components/SiriusAvatar3D"));
 
 /* executeIntent moved into the real App component (see later in the file) */
 
@@ -688,6 +688,9 @@ function App() {
   const autoMicRef = useRef(autoMic);
   autoMicRef.current = autoMic;
   const conversationMicRef = useRef(false);
+  const conversationFailuresRef = useRef(0);
+  // Le profil vocal vérifié reste valable quelques minutes : un aller-retour serveur de moins par phrase.
+  const voiceIdentityReadyUntilRef = useRef(0);
   useEffect(() => { localStorage.setItem("sirius_auto_mic", autoMic ? "1" : "0"); }, [autoMic]);
   const startListenRef = useRef(null);
   const autoListenTimerRef = useRef(null);
@@ -6371,11 +6374,31 @@ function App() {
         () => startListenRef.current(true),
       );
     };
+    // En conversation, une panne passagère relance l'écoute au lieu d'éteindre le micro.
+    const stopOrRetryConversation = (error, message) => {
+      if (isPermanentVoiceError(error)) voiceIdentityReadyUntilRef.current = 0;
+      if (autoMicRef.current && !pushToTalk && !isPermanentVoiceError(error)
+        && conversationFailuresRef.current < CONVERSATION_MAX_RETRIES) {
+        const attempt = ++conversationFailuresRef.current;
+        setVoiceMessage(`${message} Nouvel essai automatique (${attempt}/${CONVERSATION_MAX_RETRIES})…`);
+        clearTimeout(autoListenTimerRef.current);
+        autoListenTimerRef.current = setTimeout(() => {
+          if (autoMicRef.current && !pttRef.current && !speakingRef.current && !micOnRef.current
+            && !microphoneStartPendingRef.current && startListenRef.current) startListenRef.current(true);
+        }, CONVERSATION_RETRY_MS * attempt);
+        return;
+      }
+      setVoiceMessage(message);
+      autoMicRef.current = false;
+      conversationMicRef.current = false;
+      setAutoMic(false);
+    };
     try {
-      if (protectedCapture) {
+      if (protectedCapture && Date.now() >= voiceIdentityReadyUntilRef.current) {
         setVoicePhase("checking");
         await requireVoiceIdentity({ signal: voiceSignal });
         if (voiceSignal.aborted || session !== microphoneSessionRef.current) return;
+        voiceIdentityReadyUntilRef.current = Date.now() + 5 * 60 * 1000;
         setVoicePhase("requesting");
       }
       const stream = await requestMicrophoneStream(navigator.mediaDevices, () =>
@@ -6527,6 +6550,7 @@ function App() {
           if (voiceSignal.aborted || session !== microphoneSessionRef.current) return;
           const rawTranscript = (payload.text || payload.transcript || "").trim();
           const transcript = isWhisperHallucination(rawTranscript) ? "" : rawTranscript;
+          conversationFailuresRef.current = 0;
           if (!transcript) {
             setText("Je n'ai pas distingué de parole. Réessayez plus près du microphone.");
             setStatus("idle");
@@ -6548,10 +6572,7 @@ function App() {
           setText(error.message || "La transcription vocale ΣIRIUS est indisponible.");
           setStatus("idle");
           setVoicePhase("error");
-          setVoiceMessage(error.message || "Transcription indisponible — réessayez.");
-          autoMicRef.current = false;
-          conversationMicRef.current = false;
-          setAutoMic(false);
+          stopOrRetryConversation(error, error.message || "Transcription indisponible — réessayez.");
         }
       };
       recorder.onerror = () => {
@@ -6564,8 +6585,7 @@ function App() {
         setText("L'enregistrement du microphone a été interrompu.");
         setStatus("idle");
         setVoicePhase("idle");
-        setVoiceMessage("Enregistrement du microphone interrompu.");
-        setAutoMic(false);
+        stopOrRetryConversation(null, "Enregistrement du microphone interrompu.");
         clearTimeout(serverRecorderTimerRef.current);
         serverRecorderTimerRef.current = null;
         micOnRef.current = false;
@@ -6625,13 +6645,8 @@ function App() {
       setText(captureError);
       setStatus("idle");
       setVoicePhase("error");
-      setVoiceMessage(captureError);
-      microphoneRequestCooldownRef.current = Date.now() + 5000;
-      if (autoMicRef.current) {
-        autoMicRef.current = false;
-        conversationMicRef.current = false;
-        setAutoMic(false);
-      }
+      if (isPermanentVoiceError(error) || !autoMicRef.current) microphoneRequestCooldownRef.current = Date.now() + 5000;
+      stopOrRetryConversation(error, captureError);
     } finally {
       microphoneStartPendingRef.current = false;
     }
@@ -6702,6 +6717,10 @@ function App() {
   }, [stopListening]);
   stopVoiceRef.current = stopVoice;
   const voiceAccount = authUser?.user_id || authUser?.id || authUser?._id || authUser?.email || "";
+  useEffect(() => {
+    voiceIdentityReadyUntilRef.current = 0;
+    conversationFailuresRef.current = 0;
+  }, [voiceAccount]);
   useEffect(() => () => stopVoice(), [voiceAccount, stopVoice]);
   useEffect(() => {
     lastBulletinRef.current = null;
@@ -7077,6 +7096,8 @@ function App() {
       if (signal.aborted) return;
       await requireVoiceIdentity({ signal });
       if (signal.aborted) return;
+      voiceIdentityReadyUntilRef.current = Date.now() + 5 * 60 * 1000;
+      conversationFailuresRef.current = 0;
       if (serverTest) {
         androidRecognitionRef.current = "server";
         nativeUnavailableRef.current = false;
@@ -8558,7 +8579,7 @@ function App() {
                 </span>
               </header>
               <Suspense fallback={<div className="sirius-avatar-viewport" role="status">Chargement du portrait…</div>}>
-                <SiriusAvatar speaking={avatarPhase === "speaking"} />
+                <SiriusAvatar3D state={avatarPhase} />
               </Suspense>
             </section>
           )}

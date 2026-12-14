@@ -5,7 +5,7 @@ import { recordVoiceSample } from "./voiceProfileCapture";
 import { speakSequence } from "./voice";
 
 jest.mock("./AuthGate", () => ({ useAuth: () => ({ user: { user_id: "tablet-test" } }) }));
-jest.mock("./components/SiriusAvatar", () => ({ speaking }) => <div data-speaking={speaking} />);
+jest.mock("./components/SiriusAvatar3D", () => ({ state }) => <div data-speaking={state === "speaking"} />);
 jest.mock("./voiceProfileCapture", () => ({ recordVoiceSample: jest.fn() }));
 jest.mock("./voice", () => ({ speakSequence: jest.fn() }));
 

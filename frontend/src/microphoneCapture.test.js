@@ -1,4 +1,13 @@
-import { createSilenceDetector, isWhisperHallucination, microphoneConstraints, requestMicrophoneStream, scheduleHandsFreeRetry, useServerTranscription } from "./microphoneCapture";
+import { createSilenceDetector, isPermanentVoiceError, isWhisperHallucination, microphoneConstraints, requestMicrophoneStream, scheduleHandsFreeRetry, useServerTranscription } from "./microphoneCapture";
+
+test("a busy microphone or a network failure is transient; refused access is not", () => {
+  expect(isPermanentVoiceError(new DOMException("Occupé", "NotReadableError"))).toBe(false);
+  expect(isPermanentVoiceError(new TypeError("Failed to fetch"))).toBe(false);
+  expect(isPermanentVoiceError(null)).toBe(false);
+  expect(isPermanentVoiceError(new DOMException("Refus", "NotAllowedError"))).toBe(true);
+  expect(isPermanentVoiceError(new DOMException("Aucun micro", "NotFoundError"))).toBe(true);
+  expect(isPermanentVoiceError(Object.assign(new Error("Profil absent"), { permanent: true }))).toBe(true);
+});
 
 test("Android uses server transcription while browsers and iOS keep browser recognition", () => {
   expect(useServerTranscription("android")).toBe(true);

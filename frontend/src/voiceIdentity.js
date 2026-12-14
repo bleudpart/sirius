@@ -28,11 +28,12 @@ export function voiceIdentityGuidance(status) {
   return "Profil vocal prêt. Cela ne prouve pas le rejet de la télévision ; un essai réel reste nécessaire.";
 }
 
+const permanentError = (message) => Object.assign(new Error(message), { permanent: true });
+
 const readJson = async (response) => {
   const data = await response.json();
-  if (!response.ok) throw new Error(response.status === 401
-    ? "Session expirée. Reconnectez-vous à ΣIRIUS pour utiliser votre profil vocal."
-    : typeof data?.detail === "string" ? data.detail : "Vérification vocale indisponible. Utilisez le bouton maintenu.");
+  if (response.status === 401) throw permanentError("Session expirée. Reconnectez-vous à ΣIRIUS pour utiliser votre profil vocal.");
+  if (!response.ok) throw new Error(typeof data?.detail === "string" ? data.detail : "Vérification vocale indisponible. Utilisez le bouton maintenu.");
   return data;
 };
 
@@ -53,7 +54,7 @@ export function voiceIdentityStatus({ signal } = {}) {
 
 export async function requireVoiceIdentity({ signal } = {}) {
   const status = await voiceIdentityStatus({ signal });
-  if (status?.ready !== true || status.enrolled !== true) throw new Error(voiceIdentityGuidance(status));
+  if (status?.ready !== true || status.enrolled !== true) throw permanentError(voiceIdentityGuidance(status));
   return status;
 }
 
@@ -75,7 +76,7 @@ export async function verifyVoiceIdentity(audio, { signal } = {}) {
   if (!result || typeof result.verified !== "boolean") throw new Error("Réponse de vérification vocale invalide. Demande ignorée.");
   if (result.verified && result.reason !== "speaker_match") throw new Error("Réponse de vérification vocale incohérente. Demande ignorée.");
   if (!result.verified && !["speaker_mismatch", "insufficient_audio"].includes(result.reason)) {
-    throw new Error("Vérification vocale indisponible ou profil à recréer. L'écoute continue est arrêtée ; utilisez le bouton maintenu.");
+    throw permanentError("Vérification vocale indisponible ou profil à recréer. L'écoute continue est arrêtée ; utilisez le bouton maintenu.");
   }
   return { ...result, message: messages[result.reason] || "Voix non reconnue ou son insuffisant : demande ignorée." };
 }

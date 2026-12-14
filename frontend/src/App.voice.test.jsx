@@ -126,8 +126,9 @@ jest.mock("./components/ReactorVisuals", () => ({
   Waveform: ({ status, reference }) => <canvas data-testid="sirius-waveform" data-status={status}
     data-reference={String(Boolean(reference))} aria-hidden="true" />,
 }));
-jest.mock("./components/SiriusAvatar", () => ({
-  __esModule: true, default: ({ speaking }) => <div data-testid="sirius-avatar" data-speaking={String(speaking)} />,
+jest.mock("./components/SiriusAvatar3D", () => ({
+  __esModule: true, default: ({ state }) => <div data-testid="sirius-avatar" data-avatar-state={state}
+    data-speaking={String(state === "speaking")} />,
 }));
 jest.mock("./components/HudPanels", () => {
   const React = require("react");
@@ -1046,17 +1047,39 @@ test.each(["android", "web"])("TV audio is verified before STT and rejected with
   expect(host.querySelector('[data-testid="voice-validation"]').dataset.state).toBe("rejected");
 });
 
-test("a verification outage disables continuous listening instead of using a permissive fallback", async () => {
+test("a verification outage retries a few times, never transcribes, then stops continuous listening", async () => {
   const recorders = mockContinuousAudio("Explique le ciel bleu");
   verifyVoiceIdentity.mockRejectedValue(new Error("Vérification indisponible"));
   await mount();
-  await act(async () => host.querySelector('[data-testid="sirius-top-mic-btn"]').click());
-  await act(async () => recorders[0].stop());
+  const micButton = () => host.querySelector('[data-testid="sirius-top-mic-btn"]');
+  await act(async () => micButton().click());
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    await act(async () => recorders.at(-1).stop());
+    expect(host.querySelector(".voice-session-controls").textContent).toContain(`Nouvel essai automatique (${attempt}/3)`);
+    expect(micButton().getAttribute("aria-pressed")).toBe("true");
+    await act(async () => jest.advanceTimersByTime(1500 * attempt));
+    expect(recorders).toHaveLength(attempt + 1);
+  }
+  await act(async () => recorders.at(-1).stop());
+  expect(host.querySelector(".voice-session-controls").textContent).toContain("Vérification indisponible");
+  await act(async () => jest.advanceTimersByTime(10000));
+  expect(recorders).toHaveLength(4);
+  expect(micButton().getAttribute("aria-pressed")).toBe("false");
+  expect(requireVoiceIdentity).toHaveBeenCalledTimes(1);
   expect(global.fetch.mock.calls.some(([url]) => /\/(?:stt|intent|chat)(?:\/stream)?$/.test(String(url)))).toBe(false);
   expect(connectStreamingStt).not.toHaveBeenCalled();
-  expect(host.querySelector(".voice-session-controls").textContent).toContain("Vérification indisponible");
-  await act(async () => jest.advanceTimersByTime(5000));
+});
+
+test("a permanent verification refusal stops continuous listening at once", async () => {
+  const recorders = mockContinuousAudio("Explique le ciel bleu");
+  verifyVoiceIdentity.mockRejectedValue(Object.assign(new Error("Profil à recréer"), { permanent: true }));
+  await mount();
+  await act(async () => host.querySelector('[data-testid="sirius-top-mic-btn"]').click());
+  await act(async () => recorders[0].stop());
+  await act(async () => jest.advanceTimersByTime(10000));
   expect(recorders).toHaveLength(1);
+  expect(host.querySelector(".voice-session-controls").textContent).toContain("Profil à recréer");
+  expect(host.querySelector('[data-testid="sirius-top-mic-btn"]').getAttribute("aria-pressed")).toBe("false");
 });
 
 test("changing account aborts speaker verification and never transcribes the previous user's audio", async () => {
@@ -2422,6 +2445,21 @@ test("protected capture permission refusal is explicit and never uploads audio",
   expect(host.querySelector(".voice-session-controls").textContent).toContain("Accès au micro refusé");
   expect(host.querySelector('[title="Démarrer la conversation vocale"]')).not.toBeNull();
   expect(global.fetch.mock.calls.some(([url]) => String(url).endsWith("/stt"))).toBe(false);
+});
+
+test("Android conversation survives a microphone still busy after Sirius spoke", async () => {
+  jest.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+  localStorage.setItem("sirius_android_stt", "native");
+  const recorders = mockContinuousAudio();
+  navigator.mediaDevices.getUserMedia.mockRejectedValueOnce(new DOMException("Occupé", "NotReadableError"));
+  await mount();
+  await act(async () => host.querySelector('[data-testid="sirius-top-mic-btn"]').click());
+  expect(recorders).toHaveLength(0);
+  expect(host.querySelector(".voice-session-controls").textContent).toContain("Nouvel essai automatique (1/3)");
+  expect(host.querySelector('[data-testid="sirius-top-mic-btn"]').getAttribute("aria-pressed")).toBe("true");
+  await act(async () => jest.advanceTimersByTime(1500));
+  expect(recorders).toHaveLength(1);
+  expect(requireVoiceIdentity).toHaveBeenCalledTimes(1);
 });
 
 test("text-only Android recognition is bypassed for verified server capture", async () => {

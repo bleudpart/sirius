@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Maximize, Monitor, Tablet } from "lucide-react";
-import SiriusAvatar from "@/components/SiriusAvatar";
+import SiriusAvatar3D from "@/components/SiriusAvatar3D";
 import { PORTRAIT_PATH, PORTRAIT_TABLET_PATH, watchPortrait } from "@/portraitRemote";
 import { usePortraitTabletVoice } from "@/portraitTabletVoice";
 import { useAuth } from "@/AuthGate";
@@ -89,7 +89,7 @@ function PortraitScreenLayout({ phase, mode, children }) {
               <img src="/holo/ring-gold.png" alt="" className="outer" draggable={false} />
               <img src="/holo/ring-gold.png" alt="" className="inner" draggable={false} />
             </div>
-            <SiriusAvatar speaking={phase === "speaking"} />
+            <SiriusAvatar3D state={phase} />
           </>
         )}
       </div>

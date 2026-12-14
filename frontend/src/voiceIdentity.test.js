@@ -38,6 +38,19 @@ test("only a literal boolean success verifies the utterance", async () => {
   await expect(verifyVoiceIdentity(audio)).rejects.toThrow("Indisponible");
 });
 
+test("only setup and session errors stop the conversation; server outages may be retried", async () => {
+  const audio = new Blob(["audio"], { type: "audio/wav" });
+  global.fetch.mockResolvedValue(response({ ready: true, enrolled: false }));
+  await expect(requireVoiceIdentity()).rejects.toMatchObject({ permanent: true });
+  global.fetch.mockResolvedValue({ ...response({}, false), status: 401 });
+  await expect(requireVoiceIdentity()).rejects.toMatchObject({ permanent: true });
+  global.fetch.mockResolvedValue(response({ verified: false, reason: "no_profile" }));
+  await expect(verifyVoiceIdentity(audio)).rejects.toMatchObject({ permanent: true });
+  global.fetch.mockResolvedValue({ ...response({ detail: "Indisponible" }, false), status: 503 });
+  const outage = await verifyVoiceIdentity(audio).catch((error) => error);
+  expect(outage.permanent).toBeUndefined();
+});
+
 test("disabled protection and expired session give distinct recovery actions", async () => {
   global.fetch.mockResolvedValue(response({ ready: false, enrolled: false, reason: "operator_disabled" }));
   await expect(requireVoiceIdentity()).rejects.toThrow("calibration");

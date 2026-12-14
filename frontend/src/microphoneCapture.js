@@ -35,6 +35,16 @@ export function isWhisperHallucination(text) {
   return WHISPER_HALLUCINATION.test(String(text || "").trim());
 }
 
+// Une erreur réseau ou un micro encore occupé ne doit pas éteindre la conversation ;
+// un accès refusé, l'absence de micro ou de profil vocal, si.
+const PERMANENT_MICROPHONE_ERRORS = new Set(["NotAllowedError", "SecurityError", "NotFoundError", "NotSupportedError"]);
+export const CONVERSATION_MAX_RETRIES = 3;
+export const CONVERSATION_RETRY_MS = 1500;
+
+export function isPermanentVoiceError(error) {
+  return error?.permanent === true || PERMANENT_MICROPHONE_ERRORS.has(error?.name);
+}
+
 export function scheduleHandsFreeRetry(isReady, startListening) {
   return setTimeout(() => {
     if (isReady()) startListening();
