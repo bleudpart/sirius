@@ -1,0 +1,12 @@
+ΣIRIUS 1.0.84 - NOTE DE VERSION
+==============================
+
+Le portrait de ΣIRIUS passe au rendu 3D, avec expressions et synchronisation
+labiale pendant les réponses vocales. Une image fixe reste disponible si le
+rendu 3D ne peut pas se charger.
+
+La conversation vocale continue réessaie l'écoute après certaines erreurs
+temporaires, sans supprimer la vérification de l'identité vocale.
+
+Cette note ne confirme pas à elle seule que les fichiers ont été construits,
+installés, testés ou publiés.
