@@ -31,6 +31,11 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
+  const url = new URL(req.url);
+  if (req.method === "POST" && url.origin === self.location.origin && url.pathname === "/cuisine/share-target") {
+    event.respondWith(receiveKitchenShare(req));
+    return;
+  }
   // Jamais de cache pour les appels API ni les requêtes non-GET
   if (req.method !== "GET" || req.url.includes("/api/")) return;
   // Standalone legal pages must never replace the offline application shell.
@@ -66,6 +71,40 @@ self.addEventListener("fetch", (event) => {
       .catch(() => caches.match(req))
   );
 });
+
+async function receiveKitchenShare(request) {
+  let result = "ok";
+  try {
+    const form = await request.formData();
+    const photos = form.getAll("photos");
+    if (!photos.length || photos.length > 20 || photos.some((photo) =>
+      !(photo instanceof File) || !["image/jpeg", "image/png", "image/webp"].includes(photo.type)
+      || !photo.size || photo.size > 20 * 1024 * 1024)) {
+      throw new Error("Photos invalides");
+    }
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open("sirius-haccp-share", 1);
+      open.onupgradeneeded = () => open.result.createObjectStore("photos", { keyPath: "id" });
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+      open.onblocked = () => reject(new Error("Stockage indisponible"));
+    });
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction("photos", "readwrite");
+        const store = tx.objectStore("photos");
+        photos.forEach((file) => store.add({ id: crypto.randomUUID(), file, created: Date.now() }));
+        tx.oncomplete = resolve;
+        tx.onabort = tx.onerror = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  } catch (error) {
+    result = "erreur";
+  }
+  return Response.redirect(new URL(`/cuisine?partage=${result}`, self.location.origin).href, 303);
+}
 
 // Notifications push SIRIUS
 self.addEventListener("push", (event) => {

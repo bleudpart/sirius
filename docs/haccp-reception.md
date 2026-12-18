@@ -26,6 +26,26 @@ operateur competent dans le cadre du PMS.
 
 ### Cuisine par QR : ouverture automatique et documents fournisseurs
 
+#### Partage depuis la galerie Android
+
+Selectionner jusqu'a 20 photos JPEG, PNG ou WebP (20 Mio maximum chacune),
+puis **Partager > ΣIRIUS HACCP**. Dans l'application Android, choisir
+**Cuisine QR** ou **Compte ΣIRIUS**. En Cuisine, le QR du chef doit avoir
+ete scanne dans cette application ; sinon le scanner avant de continuer.
+Dans l'acces Cuisine du navigateur, installer Cuisine sur l'ecran d'accueil :
+le menu de partage depend du navigateur Android et de sa prise en charge de
+Web Share Target. Cette fonction n'est pas garantie sur iPhone.
+
+Verifier l'etablissement affiche, choisir pour chaque image **Etiquette de
+reception** ou **Document de reception**, puis lancer son analyse. Il n'y a
+pas d'envoi automatique. Les photos en attente restent dans le stockage prive
+de l'application ou du navigateur, y compris si la connexion ou le QR manque ;
+elles ne sont pas partagees entre les deux. Apres un premier envoi, une reprise
+utilise le meme compte ou jeton, l'etablissement, le type et l'identifiant de
+capture pour eviter les doublons. La photo d'origine dans la galerie n'est pas
+supprimee. Les copies locales peuvent etre retirees de la liste ; vider les
+donnees de l'application ou du navigateur les supprime aussi.
+
 Dans l'espace Cuisine, seule la preparation/fabrication demande un formulaire.
 L'ouverture photographie l'etiquette, puis lit une consigne fabricant explicite
 apres ouverture, y compris ses conditions. Une duree numerique unique en heures

@@ -9,6 +9,14 @@
   "id": "/cuisine",
   "start_url": "/cuisine",
   "scope": "/cuisine",
+  "share_target": {
+    "action": "/cuisine/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [{ "name": "photos", "accept": ["image/jpeg", "image/png", "image/webp"] }]
+    }
+  },
   "display": "standalone",
   "orientation": "portrait",
   "theme_color": "#06121d",

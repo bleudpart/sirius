@@ -5,8 +5,10 @@ import HaccpPreparation from "./HaccpPreparation";
 import { AndroidHaccpPrinter, HaccpPrinterStatus } from "./HaccpPrinter";
 import { hasAndroidHaccpPrinter } from "./nativeHaccpPrinter";
 import HaccpReleves from "./HaccpReleves";
-import HaccpEntries, { formatReceivedQuantity, validReceivedQuantity } from "./HaccpEntries";
+import HaccpEntries, { formatReceivedQuantity } from "./HaccpEntries";
 import HaccpSupplierPrices from "./HaccpSupplierPrices";
+import HaccpSharedPhotos from "./HaccpSharedPhotos";
+import { validDocument } from "./haccpDocumentValidation";
 import { API_BASE_URL } from "./lib/api";
 import { checkHaccpResponse, haccpFetch } from "./haccpRequest";
 import { HACCP_CATEGORIES, HACCP_CATEGORY_LABELS } from "./haccpCategories";
@@ -20,15 +22,6 @@ const PARIS = { timeZone: "Europe/Paris" };
 const dayKey = (value) => new Date(value).toLocaleDateString("fr-CA", PARIS);
 const recordDate = (record) => record.date_reception || record.date_fabrication || record.date_ouverture;
 const documentName = (record) => record.type_document === "facture" ? "Facture" : record.type_document === "bon_livraison" ? "Bon de livraison" : "Document non reconnu";
-const validDocument = (record) => record && ["facture", "bon_livraison", "inconnu"].includes(record.type_document)
-  && typeof record.id === "string" && /^[0-9a-f-]{36}$/i.test(record.id)
-  && typeof record.restaurant_name === "string" && Array.isArray(record.lignes)
-  && record.lignes.every((line) => line && (line.produit === null || typeof line.produit === "string")
-    && (line.lot === null || typeof line.lot === "string")
-    && (line.categorie === undefined || HACCP_CATEGORIES.includes(line.categorie))
-    && (line.quantite === undefined || validReceivedQuantity(line.quantite))
-    && (line.unite == null || typeof line.unite === "string"))
-  && Array.isArray(record.incertitudes) && record.incertitudes.every((value) => typeof value === "string");
 function DocumentDetails({ record }) {
   const groups = HACCP_CATEGORIES.map((category) => ({
     category, lines: record.lignes.filter((line) => (line.categorie || "Non classé") === category),
@@ -324,6 +317,7 @@ export default function HaccpKitchen({ establishmentName = "", onCaptureSaved, o
 
   const ok = result?.conforme_reception;
   return <section ref={section} className="haccp-ui haccp-simple" aria-label="Cuisine — photo des étiquettes">
+    <HaccpSharedPhotos establishmentName={establishmentName} kitchenToken={kitchenToken} onCaptureSaved={onCaptureSaved} />
     {!!establishmentName.trim() && <header className="haccp-card haccp-establishment" aria-label="Dossier actif Cuisine">
       <p className="haccp-kicker">Dossier actif</p>
       <p className="haccp-establishment-name" translate="no">{establishmentName}</p>

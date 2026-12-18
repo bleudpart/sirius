@@ -19,7 +19,7 @@ export function readKitchenToken() {
   }
   try {
     const saved = localStorage.getItem(KITCHEN_STORAGE_KEY) || "";
-    if (saved) window.history.replaceState(null, "", `${window.location.pathname}#k=${saved}`);
+    if (saved) window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#k=${saved}`);
     return saved;
   } catch {
     return "";
@@ -54,6 +54,9 @@ export default function HaccpKitchenPage() {
   }, [token, attempt]);
 
   return <main className="haccp-ui haccp-standalone haccp-kitchen-page">
+    {new URLSearchParams(window.location.search).get("partage") === "erreur" && <p role="alert">
+      Partage impossible. Vérifiez l’espace disponible et envoyez au maximum 20 images JPEG, PNG ou WebP de 20 Mo chacune, puis réessayez.
+    </p>}
     {state.status === "loading" && <p className="haccp-kitchen-page-message" role="status">
       <LoaderCircle className="haccp-loading" size={64} aria-hidden="true" />
     </p>}

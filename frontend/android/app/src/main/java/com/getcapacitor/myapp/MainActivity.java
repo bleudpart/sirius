@@ -19,9 +19,11 @@ public class MainActivity extends BridgeActivity {
 		registerPlugin(SiriusAudioPlugin.class);
 		registerPlugin(SiriusPlaybackPlugin.class);
 		registerPlugin(SiriusHaccpPrinterPlugin.class);
+		registerPlugin(SiriusHaccpSharePlugin.class);
 		super.onCreate(savedInstanceState);
 		getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 		openKitchen(getIntent());
+		openSharedPhotos(getIntent());
 	}
 
 	@Override
@@ -29,6 +31,15 @@ public class MainActivity extends BridgeActivity {
 		super.onNewIntent(intent);
 		setIntent(intent);
 		openKitchen(intent);
+		openSharedPhotos(intent);
+	}
+
+	private void openSharedPhotos(Intent intent) {
+		if (intent == null) return;
+		String destination = intent.getStringExtra("sirius_share_destination");
+		if (!"cuisine".equals(destination) && !"haccp".equals(destination)) return;
+		intent.removeExtra("sirius_share_destination");
+		getBridge().getWebView().loadUrl(getBridge().getLocalUrl() + "/" + destination);
 	}
 
 	private void openKitchen(Intent intent) {
