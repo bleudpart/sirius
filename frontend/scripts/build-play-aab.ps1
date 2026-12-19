@@ -1,4 +1,4 @@
-﻿# Construit l'AAB signé pour Google Play (fr.sirius_assistant.app).
+﻿# Construit l'AAB et l'APK release signés (fr.sirius_assistant.app).
 # Les secrets sont saisis en masqué et ne restent que dans ce processus.
 $ErrorActionPreference = "Stop"
 $frontend = Split-Path -Parent $PSScriptRoot
@@ -24,22 +24,25 @@ if (-not $env:JAVA_HOME) { $env:JAVA_HOME = "C:\Program Files\Android\Android St
 
 try {
   Push-Location $frontend
-  npm run mobile:build
+  npm.cmd run mobile:build
   if ($LASTEXITCODE) { throw "Échec de la compilation web mobile." }
-  npx cap sync android
+  & ".\node_modules\.bin\cap.cmd" sync android
   if ($LASTEXITCODE) { throw "Échec de cap sync." }
   Push-Location android
-  .\gradlew.bat :app:clean :app:bundleRelease --no-configuration-cache
-  if ($LASTEXITCODE) { throw "Échec de la construction de l'AAB." }
+  .\gradlew.bat :app:bundleRelease :app:assembleRelease --no-configuration-cache
+  if ($LASTEXITCODE) { throw "Échec de la construction de l'AAB et de l'APK." }
   Pop-Location
   $target = Join-Path $frontend "dist\SIRIUS-$version.aab"
+  $apkTarget = Join-Path $frontend "dist\SIRIUS-$version.apk"
   Copy-Item "android\app\build\outputs\bundle\release\app-release.aab" $target -Force
+  Copy-Item "android\app\build\outputs\apk\release\app-release.apk" $apkTarget -Force
   $keytool = Join-Path $env:JAVA_HOME "bin\keytool.exe"
   $certificate = & $keytool '-J-Duser.language=en' '-J-Duser.country=US' -printcert -jarfile $target
   if ($LASTEXITCODE) { throw "Échec de la lecture du certificat de signature de l'AAB." }
   $sha1 = @($certificate | Select-String '^\s*SHA1:\s*(?:[0-9A-F]{2}:){19}[0-9A-F]{2}\s*$')
   if ($sha1.Count -ne 1) { throw "Empreinte SHA-1 unique introuvable dans le certificat de l'AAB." }
   Write-Host "`nAAB prêt : $target" -ForegroundColor Green
+  Write-Host "APK prêt : $apkTarget" -ForegroundColor Green
   Write-Host "Empreinte de la clé utilisée -> $($sha1[0].Line.Trim())"
   Write-Host "Elle doit être identique à Play Console > Test et publication > Intégrité de l'appli > Certificat de la clé d'importation (SHA-1)."
   Write-Host "Envoyez-le dans Play Console > ΣIRIUS > Tests internes > Créer une release."

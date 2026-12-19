@@ -1,0 +1,11 @@
+ΣIRIUS 1.0.85 - NOTE DE VERSION
+==============================
+
+Les photos HACCP peuvent être partagées depuis Android ou Cuisine, avec un
+choix individuel entre étiquette et document de réception.
+
+Les photos DLC compatibles conservent leurs détails et leur orientation est
+corrigée avant l'analyse. La lecture reste à vérifier par l'utilisateur.
+
+Cette note ne confirme pas à elle seule que les fichiers ont été construits,
+installés, testés ou publiés.
