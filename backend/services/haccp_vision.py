@@ -12,6 +12,7 @@ from openai import APIError, AsyncOpenAI, AuthenticationError, PermissionDeniedE
 from pydantic import ValidationError
 
 from schemas.haccp import Allergene, EtiquetteVisionOutput, OriginesProduit
+from services.haccp_images import ImageValidationError, prepare_image_for_vision
 from structured_output import JSON_OBJECT, gemini_structured_json, structured_completion
 
 logger = logging.getLogger(__name__)
@@ -246,6 +247,10 @@ async def demander_document_vision(
     if not key:
         logger.error("[HACCP] Cle Vision absente")
         raise VisionConfigurationError("L'analyse Vision n'est pas configuree (cle OpenAI ou Gemini).")
+    try:
+        image_bytes = await asyncio.to_thread(prepare_image_for_vision, image_bytes, mime_type)
+    except ImageValidationError as error:
+        raise VisionAnalysisError(str(error)) from error
     today = datetime.now(ZoneInfo("Europe/Paris")).date().isoformat()
     user_text = f"Date de reception en France : {today}. {instruction}"
     if provider == "gemini":

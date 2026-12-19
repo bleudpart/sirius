@@ -1,9 +1,11 @@
 import asyncio
+import io
 import json
 from types import SimpleNamespace
 
 import pytest
 from google.genai import errors
+from PIL import Image
 
 import provider_access
 import services.haccp_vision as vision
@@ -101,8 +103,10 @@ def test_personal_gemini_key_reads_label_and_saturated_model_uses_fallback(monke
         return fake
 
     monkeypatch.setattr("google.genai.Client", make)
+    image = io.BytesIO()
+    Image.new("RGB", (4, 4), "white").save(image, format="PNG")
     parsed = asyncio.run(vision.demander_document_vision(
-        b"image", "image/png", system_prompt="Lis.", schema=SCHEMA))
+        image.getvalue(), "image/png", system_prompt="Lis.", schema=SCHEMA))
     assert parsed == {"lot": "D4"}
     assert created == [("AIza-personnelle-0123456789", 1)]
     assert [call[0] for call in models.calls] == [vision.GEMINI_VISION_MODEL, vision.GEMINI_VISION_FALLBACK]

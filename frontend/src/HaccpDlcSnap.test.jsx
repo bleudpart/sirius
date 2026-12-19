@@ -78,16 +78,39 @@ test("un échec garde la photo et renvoie la même capture pour éviter les doub
   expect(host.querySelector("[data-testid=dlc-snap-done]")).not.toBeNull();
 });
 
+test("affiche l'erreur de préparation de l'image renvoyée par le serveur", async () => {
+  const detail = "L'image orientee depasse 20 Mo. Prenez une photo moins volumineuse.";
+  global.fetch = jest.fn(async () => ({ ok: false, status: 422, json: async () => ({ detail }) }));
+  await act(async () => root.render(<HaccpDlcSnap />));
+  await shoot();
+  await click("dlc-snap-send");
+  expect(host.querySelector('[role="alert"]').textContent).toBe(detail);
+  expect(host.querySelector("[data-step=retry] img")).not.toBeNull();
+});
+
 test("une photo illisible affiche la croix rouge puis permet de recommencer", async () => {
   compressPhoto.mockRejectedValueOnce(new Error("Image illisible."));
   await act(async () => root.render(<HaccpDlcSnap establishmentName="Le Papillon" />));
   await shoot();
+  expect(host.querySelector('[role="alert"]').textContent).toBe("Image illisible.");
   await click("dlc-snap-error");
   expect(host.querySelector("[data-testid=dlc-snap-camera]")).not.toBeNull();
 });
 
-test("réduit le plus grand côté à 1200 px sans agrandir les petites photos", () => {
-  expect(fitWithin(4032, 3024)).toEqual({ width: 1200, height: 900 });
-  expect(fitWithin(3024, 4032)).toEqual({ width: 900, height: 1200 });
+test("redimensionne les photos trop grandes sans agrandir les petites", () => {
+  expect(fitWithin(4032, 3024)).toEqual({ width: 4000, height: 3000 });
+  expect(fitWithin(3024, 4032)).toEqual({ width: 3000, height: 4000 });
   expect(fitWithin(800, 600)).toEqual({ width: 800, height: 600 });
+});
+
+test("une photo PNG conservée garde son type et son extension à l'envoi", async () => {
+  const png = new File(["png"], "photo.png", { type: "image/png" });
+  compressPhoto.mockResolvedValueOnce(png);
+  global.fetch = jest.fn(async () => ({ ok: true, status: 201, json: async () => saved }));
+  await act(async () => root.render(<HaccpDlcSnap establishmentName="Le Papillon" />));
+  await shoot();
+  await click("dlc-snap-send");
+  const sent = global.fetch.mock.calls[0][1].body.get("file");
+  expect(sent.type).toBe("image/png");
+  expect(sent.name).toBe("etiquette.png");
 });

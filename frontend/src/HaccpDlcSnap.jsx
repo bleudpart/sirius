@@ -21,6 +21,7 @@ export default function HaccpDlcSnap({
   const [step, setStep] = useState("idle");
   const [photo, setPhoto] = useState(null);
   const [savedAt, setSavedAt] = useState("");
+  const [photoError, setPhotoError] = useState("");
   const input = useRef(null);
   const captureId = useRef(null);
   const mounted = useRef(true);
@@ -31,6 +32,7 @@ export default function HaccpDlcSnap({
   const reset = () => {
     setPhoto(null);
     setSavedAt("");
+    setPhotoError("");
     captureId.current = null;
     setStep("idle");
     if (input.current) input.current.value = "";
@@ -47,16 +49,21 @@ export default function HaccpDlcSnap({
       captureId.current = newCaptureId();
       setPhoto({ blob, url: URL.createObjectURL(blob) });
       setStep("preview");
-    } catch {
-      if (mounted.current) setStep("error");
+    } catch (failure) {
+      if (mounted.current) {
+        setPhotoError(failure.message || "Impossible de préparer la photo.");
+        setStep("error");
+      }
     }
   };
 
   const send = async () => {
     if (!photo || step === "busy") return;
+    setPhotoError("");
     setStep("busy");
     const body = new FormData();
-    body.append("file", photo.blob, "etiquette.jpg");
+    const extension = photo.blob.type === "image/png" ? "png" : photo.blob.type === "image/webp" ? "webp" : "jpg";
+    body.append("file", photo.blob, `etiquette.${extension}`);
     body.append("restaurant_name", establishmentName.trim() || "Restaurant");
     body.append("operation", JSON.stringify({ type_operation: operation }));
     body.append("capture_id", captureId.current);
@@ -70,8 +77,13 @@ export default function HaccpDlcSnap({
       if (!mounted.current) return;
       setSavedAt(record.created_at || new Date().toISOString());
       setStep("done");
-    } catch {
-      if (mounted.current) setStep("retry");
+    } catch (failure) {
+      if (mounted.current) {
+        setPhotoError(failure instanceof TypeError
+          ? "Envoi impossible. Vérifiez votre connexion."
+          : failure?.message || "Envoi impossible. Réessayez.");
+        setStep("retry");
+      }
       return;
     }
     try { await onCaptureSaved?.(record); } catch { /* la photo est déjà archivée */ }
@@ -92,7 +104,10 @@ export default function HaccpDlcSnap({
 
     {(step === "preview" || step === "retry") && photo && <>
       <img className="dlc-snap-preview" src={photo.url} alt="Aperçu de l’étiquette" />
-      {step === "retry" && <CircleAlert className="dlc-snap-alert" size={56} aria-label="Échec de l’envoi" />}
+      {step === "retry" && <>
+        <CircleAlert className="dlc-snap-alert" size={56} aria-label="Échec de l’envoi" />
+        <p role="alert">{photoError}</p>
+      </>}
       <div className="dlc-snap-actions">
         <button type="button" className="dlc-snap-round dlc-snap-retake" onClick={reset}
           aria-label="Reprendre la photo" data-testid="dlc-snap-retake">
@@ -111,9 +126,12 @@ export default function HaccpDlcSnap({
       <time dateTime={savedAt} translate="no">{clock(savedAt)}</time>
     </button>}
 
-    {step === "error" && <button type="button" className="dlc-snap-big dlc-snap-error" onClick={reset}
-      aria-label="Photo illisible, recommencer" data-testid="dlc-snap-error">
-      <X size={96} strokeWidth={3} aria-hidden="true" />
-    </button>}
+    {step === "error" && <>
+      <p role="alert">{photoError}</p>
+      <button type="button" className="dlc-snap-big dlc-snap-error" onClick={reset}
+        aria-label="Photo illisible, recommencer" data-testid="dlc-snap-error">
+        <X size={96} strokeWidth={3} aria-hidden="true" />
+      </button>
+    </>}
   </section>;
 }

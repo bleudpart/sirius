@@ -83,6 +83,14 @@ les fiches sont pretes sans action « Reprendre / Continuer ». Si plusieurs
 etablissements existent sans choix memorise, il faut d'abord selectionner le
 restaurant actif.
 
+En mode **Photo DLC**, une image JPEG, PNG ou WebP deja compatible est conservee
+sans reduction avant l'analyse (maximum 20 Mio et 25 millions de pixels).
+Les autres images sont converties ou reduites si necessaire. Pour toutes les
+photos analysees, l'orientation EXIF est appliquee a la copie envoyee au
+fournisseur ; l'original archive ne change pas. Ces mesures preservent les
+details et l'orientation, sans garantir l'exactitude de la lecture : verifier
+les lots, dates et autres informations avant de s'y fier.
+
 Les lots absents restent inconnus : une reference produit n'est pas un lot.
 Ces documents ne calculent pas le stock restant et ne generent ni allergenes
 supposes ni ecritures comptables. Les etiquettes produit continuent d'alimenter les quatre projections

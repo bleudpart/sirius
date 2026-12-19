@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import csv
 import io
 import json
@@ -89,13 +90,27 @@ def mock_openai(monkeypatch, content, finish="stop", error=None):
 
 def test_vision_uses_requested_model_and_json_and_corrects_expired_dlc(monkeypatch):
     create = mock_openai(monkeypatch, extracted(dlc_ou_ddm="2000-01-01").model_dump_json())
-    result = asyncio.run(vision.analyser_etiquette_vision(b"image", "image/png"))
+    result = asyncio.run(vision.analyser_etiquette_vision(picture(), "image/png"))
     assert result.conforme_reception is False
     args = create.call_args.kwargs
     assert args["model"] == "gpt-4o-mini"
     assert args["response_format"]["type"] == "json_schema"
     assert args["response_format"]["json_schema"]["strict"] is False
     assert args["messages"][1]["content"][1]["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+def test_openai_receives_an_exif_oriented_copy(monkeypatch):
+    create = mock_openai(monkeypatch, extracted().model_dump_json())
+    image = Image.new("RGB", (4, 2), "white")
+    exif = Image.Exif()
+    exif[274] = 6
+    original = io.BytesIO()
+    image.save(original, format="PNG", exif=exif)
+    asyncio.run(vision.analyser_etiquette_vision(original.getvalue(), "image/png"))
+    url = create.call_args.kwargs["messages"][1]["content"][1]["image_url"]["url"]
+    with Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1]))) as sent:
+        assert sent.size == (2, 4)
+        assert sent.getexif().get(274, 1) == 1
 
 
 def test_vision_falls_back_to_json_object_when_schema_mode_is_refused(monkeypatch):
@@ -109,7 +124,7 @@ def test_vision_falls_back_to_json_object_when_schema_mode_is_refused(monkeypatc
     create = mock_openai(monkeypatch, None)
     create.side_effect = [refused, vision_ok]
     monkeypatch.setattr("structured_output._UNSUPPORTED", set())
-    assert asyncio.run(vision.analyser_etiquette_vision(b"image", "image/png")).nom_produit
+    assert asyncio.run(vision.analyser_etiquette_vision(picture(), "image/png")).nom_produit
     assert [call.kwargs["response_format"]["type"] for call in create.call_args_list] == ["json_schema", "json_object"]
 
 
@@ -121,7 +136,7 @@ def test_personal_openai_key_wins_over_server_key(monkeypatch):
     monkeypatch.setattr(vision, "AsyncOpenAI", lambda **kwargs: keys.append(kwargs["api_key"]) or create.ctx)
     bind_keys({"openai": "sk-personal-test-key-000000"})
     try:
-        asyncio.run(vision.analyser_etiquette_vision(b"image", "image/png"))
+        asyncio.run(vision.analyser_etiquette_vision(picture(), "image/png"))
     finally:
         bind_keys({})
     assert keys == ["sk-personal-test-key-000000"]
@@ -135,11 +150,11 @@ def test_refused_personal_key_is_explicit_but_refused_server_key_is_not(monkeypa
                                   response=httpx.Response(401, request=httpx.Request("POST", "https://example.test")))
     mock_openai(monkeypatch, None, error=refused)
     with pytest.raises(vision.VisionServiceError):
-        asyncio.run(vision.analyser_etiquette_vision(b"image", "image/png"))
+        asyncio.run(vision.analyser_etiquette_vision(picture(), "image/png"))
     bind_keys({"openai": "sk-personal-test-key-000000"})
     try:
         with pytest.raises(vision.VisionKeyRejected, match="Réglages › Clés API"):
-            asyncio.run(vision.analyser_etiquette_vision(b"image", "image/png"))
+            asyncio.run(vision.analyser_etiquette_vision(picture(), "image/png"))
     finally:
         bind_keys({})
 
@@ -151,16 +166,16 @@ def test_refused_personal_key_is_explicit_but_refused_server_key_is_not(monkeypa
 def test_bad_vision_responses_fail_explicitly(monkeypatch, content, finish):
     mock_openai(monkeypatch, content, finish)
     with pytest.raises(vision.VisionAnalysisError):
-        asyncio.run(vision.analyser_etiquette_vision(b"image", "image/jpeg"))
+        asyncio.run(vision.analyser_etiquette_vision(picture("JPEG"), "image/jpeg"))
 
 
 def test_provider_failure_and_missing_configuration_are_explicit(monkeypatch):
     mock_openai(monkeypatch, None, error=APIConnectionError(request=httpx.Request("POST", "https://example.test")))
     with pytest.raises(vision.VisionServiceError):
-        asyncio.run(vision.analyser_etiquette_vision(b"image", "image/png"))
+        asyncio.run(vision.analyser_etiquette_vision(picture(), "image/png"))
     monkeypatch.delenv("OPENAI_API_KEY")
     with pytest.raises(vision.VisionConfigurationError):
-        asyncio.run(vision.analyser_etiquette_vision(b"image", "image/png"))
+        asyncio.run(vision.analyser_etiquette_vision(picture(), "image/png"))
 
 
 def picture(fmt="PNG"):

@@ -1,4 +1,7 @@
-export const MAX_PHOTO_SIDE = 1200;
+export const MAX_PHOTO_SIDE = 4000;
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+const MAX_IMAGE_PIXELS = 25_000_000;
+const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 export function fitWithin(width, height, maxSide = MAX_PHOTO_SIDE) {
   const scale = Math.min(1, maxSide / Math.max(width, height));
@@ -29,10 +32,12 @@ async function decode(file) {
   }
 }
 
-export async function compressPhoto(file, { maxSide = MAX_PHOTO_SIDE, quality = 0.85 } = {}) {
+export async function compressPhoto(file) {
   const decoded = await decode(file);
   try {
-    const { width, height } = fitWithin(decoded.width, decoded.height, maxSide);
+    if (ACCEPTED_TYPES.includes(file.type) && file.size > 0 && file.size <= MAX_IMAGE_BYTES
+      && decoded.width * decoded.height <= MAX_IMAGE_PIXELS) return file;
+    const { width, height } = fitWithin(decoded.width, decoded.height);
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
@@ -41,9 +46,12 @@ export async function compressPhoto(file, { maxSide = MAX_PHOTO_SIDE, quality = 
     context.fillStyle = "#fff";
     context.fillRect(0, 0, width, height);
     context.drawImage(decoded.source, 0, 0, width, height);
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
-    if (!blob) throw new Error("Compression impossible.");
-    return blob;
+    for (const quality of [0.94, 0.85]) {
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+      if (!blob || blob.type !== "image/jpeg") throw new Error("Compression JPEG impossible.");
+      if (blob.size > 0 && blob.size <= MAX_IMAGE_BYTES) return blob;
+    }
+    throw new Error("Photo trop volumineuse : maximum 20 Mo.");
   } finally {
     decoded.release();
   }
