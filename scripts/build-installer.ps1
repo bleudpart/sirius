@@ -14,9 +14,8 @@ $frontendDir = Join-Path $repoRoot 'frontend'
 $backendDir = Join-Path $repoRoot 'backend'
 $venvDir = Join-Path $backendDir '.venv-build'
 
-$requiredNodeMajor = 20
 $pythonWingetId = 'Python.Python.3.12'
-$nodeWingetId = 'OpenJS.NodeJS.20'
+$nodeWingetId = 'OpenJS.NodeJS.LTS'
 
 function Write-Step {
     param([string]$Message)
@@ -83,17 +82,6 @@ function Install-WithWinget {
     Update-SessionPath
 }
 
-function Get-NodeMajorVersion {
-    $node = Get-Command node -ErrorAction SilentlyContinue
-    if (-not $node) { return 0 }
-    try {
-        $version = (& node --version) -replace '^v', ''
-        return [int]($version.Split('.')[0])
-    } catch {
-        return 0
-    }
-}
-
 function Resolve-BuildPython {
     # PyInstaller et les dependances du backend sont valides sur Python 3.10 -> 3.12.
     $candidates = @()
@@ -137,12 +125,12 @@ if (-not (Test-Path (Join-Path $frontendDir 'package.json'))) {
 }
 
 Write-Step '1/6 - Verification de Node.js'
-if ((Get-NodeMajorVersion) -lt $requiredNodeMajor) {
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
     Install-WithWinget -PackageId $nodeWingetId -DisplayName "Node.js LTS" -ManualUrl 'https://nodejs.org'
 }
-$nodeMajor = Get-NodeMajorVersion
-if ($nodeMajor -lt $requiredNodeMajor) {
-    throw "Node.js $requiredNodeMajor+ est requis (detecte : $nodeMajor). Fermez puis rouvrez la fenetre et relancez le script."
+& node (Join-Path $frontendDir 'scripts\check-node-version.cjs')
+if ($LASTEXITCODE -ne 0) {
+    throw "Mettez Node.js a jour, puis relancez ce script."
 }
 Write-Info "Node.js v$((& node --version) -replace '^v', '') detecte."
 

@@ -8,6 +8,9 @@
   "main": "public/electron.js",
   "homepage": "./",
   "proxy": "http://127.0.0.1:8001",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
   "dependencies": {
     "@capacitor-community/text-to-speech": "^8.0.2",
     "@capacitor/android": "^8.5.2",
@@ -90,10 +93,11 @@
     "zod": "4.6.7"
   },
   "scripts": {
+    "preinstall": "node scripts/check-node-version.cjs",
     "postinstall": "patch-package",
     "prestart": "node scripts/prepare-document-ocr.js",
     "start": "craco start",
-    "prebuild": "node scripts/generate-privacy-page.js && node scripts/prepare-document-ocr.js",
+    "prebuild": "node scripts/check-node-version.cjs && node scripts/generate-privacy-page.js && node scripts/prepare-document-ocr.js",
     "build": "craco build",
     "audit:sirius": "python ../scripts/sirius_audit.py",
     "test": "craco test",
@@ -211,6 +215,10 @@
     "tailwindcss": "3.4.17"
   },
   "resolutions": {
+    "**/app-builder-lib/tar": "8.1.12",
+    "**/css-select/css-what": "8.1.0",
+    "**/node-gyp": "13.2.0",
+    "plist": "5.0.1",
     "react-router": "7.18.5",
     "node-forge": "1.4.0",
     "fast-uri": "3.1.2",
@@ -255,12 +263,17 @@
   },
   "overrides": {
     "@tootallnate/once": "2.0.1",
+    "app-builder-lib": {
+      "node-gyp": "13.2.0",
+      "tar": "8.1.12"
+    },
+    "css-what": "8.1.0",
     "minimatch": "11.0.21",
+    "plist": "5.0.1",
     "postcss": "8.5.32",
     "semver@7": "7.8.6",
     "serialize-javascript": "7.1.4",
     "svgo": "2.8.4",
-    "tar@7": "7.5.24",
     "uuid": "11.1.1",
     "webpack-dev-middleware": "7.4.6",
     "webpack-dev-server": "5.2.7",

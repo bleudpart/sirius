@@ -56,3 +56,14 @@ test("the Zapier pull generator copies files after confirmation", async (t) => {
   assert.equal(confirmed, true);
   assert.equal(await fs.readFile(path.join(destination, "source.js"), "utf8"), "module.exports = 42;\n");
 });
+
+test("packaging and workspace discovery expand glob patterns", async (t) => {
+  const directory = await temporaryDirectory(t);
+  await fs.mkdir(path.join(directory, "packages", "example"), { recursive: true });
+  await fs.writeFile(path.join(directory, "packages", "example", "package.json"), '{"name":"example","version":"1.0.0"}');
+  const pkg = { name: "root", version: "1.0.0", workspaces: ["packages/*"] };
+  const workspaces = await require("@npmcli/map-workspaces")({ cwd: directory, pkg });
+  assert.equal(workspaces.get("example"), path.join(directory, "packages", "example"));
+  const files = require("archiver-utils").file.expand({ cwd: directory }, ["packages/*/package.json"]);
+  assert.deepEqual(files, [path.join("packages", "example", "package.json")]);
+});

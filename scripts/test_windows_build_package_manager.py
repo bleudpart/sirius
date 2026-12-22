@@ -11,7 +11,7 @@ BUILD = ROOT / "frontend" / "BUILD.bat"
 
 @unittest.skipUnless(os.name == "nt", "Windows batch commands require cmd.exe")
 class WindowsBuildPackageManagerTests(unittest.TestCase):
-    def run_build(self, yarn_version=None, npx_available=True, fail_install=False):
+    def run_build(self, yarn_version=None, npx_available=True, fail_install=False, unsupported_node=False):
         with tempfile.TemporaryDirectory(prefix="sirius-build-test-") as temp:
             root = Path(temp)
             app = root / "frontend"
@@ -34,7 +34,11 @@ class WindowsBuildPackageManagerTests(unittest.TestCase):
                     "@echo off\n" + body + "\n", encoding="utf-8"
                 )
 
-            command("node", "echo 1.0.70\nexit /b 0")
+            command(
+                "node",
+                'if "%~1"=="scripts\\check-node-version.cjs" if "%MOCK_NODE_UNSUPPORTED%"=="1" exit /b 1\n'
+                "echo 1.0.70\nexit /b 0",
+            )
             command("python", '>>"%MOCK_LOG%" echo python %*\nexit /b 0')
             command("npm", '>>"%MOCK_LOG%" echo npm %*\nexit /b 0')
             command(
@@ -66,6 +70,7 @@ class WindowsBuildPackageManagerTests(unittest.TestCase):
                 "MOCK_YARN_VERSION": yarn_version or "",
                 "MOCK_NPX_AVAILABLE": "1" if npx_available else "0",
                 "MOCK_FAIL_INSTALL": "1" if fail_install else "0",
+                "MOCK_NODE_UNSUPPORTED": "1" if unsupported_node else "0",
             })
             result = subprocess.run(
                 [env["COMSPEC"], "/d", "/c", str(app / "BUILD.bat")],
@@ -129,6 +134,11 @@ class WindowsBuildPackageManagerTests(unittest.TestCase):
         self.assertIn("yarn install", commands)
         self.assertNotIn("yarn build", commands)
         self.assertFalse(any(line.startswith("python ") for line in commands))
+
+    def test_unsupported_node_stops_before_installation(self):
+        result, commands = self.run_build(unsupported_node=True)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(any(line.startswith(("yarn ", "npx ", "npm ", "python ")) for line in commands))
 
 
 if __name__ == "__main__":

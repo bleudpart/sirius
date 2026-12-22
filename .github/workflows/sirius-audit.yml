@@ -99,7 +99,7 @@ jobs:
         run: node --test scripts/haccp-printer.test.cjs scripts/native-automation.test.cjs
         working-directory: frontend
       - name: Frontend development server and proxy tests
-        run: node --test scripts/craco-dev-server.test.cjs
+        run: node --test scripts/craco-dev-server.test.cjs scripts/dependency-compatibility.test.cjs
         working-directory: frontend
       - name: Monitoring alert tests
         run: node --test deploy/hetzner/monitor-deployment.test.cjs deploy/hetzner/monitor-issues.test.cjs deploy/hetzner/monitor-sms.test.cjs scripts/dependency-audit-alert.test.cjs scripts/dependabot-auto-merge.test.cjs

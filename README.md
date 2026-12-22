@@ -1657,7 +1657,7 @@ pas être confondus avec une release de production signée.
 > restent dans ton dossier utilisateur Windows.
 
 **Prérequis pour compiler** (uniquement pour créer l'installateur) :
-- Node.js 22+ et npm (inclus avec Node.js)
+- Node.js 22 (à partir de 22.22.2), 24 (à partir de 24.15) ou 26 et suivants, et npm (inclus avec Node.js)
 - Python 3.10+
 
 `frontend\BUILD.bat` utilise Yarn 1.22.22 s'il est disponible, sinon le lance

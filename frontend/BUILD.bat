@@ -10,7 +10,7 @@ echo            S . I . R . I . U . S   -   BUILD WINDOWS
 echo  ============================================================
 echo.
 echo   Ce script compile SIRIUS en application Windows (.exe).
-echo   Prerequis : Node.js 22+ et Python 3.12 deja installes.
+echo   Prerequis : Node.js 22.22.2 minimum, 24.15 minimum ou 26+ ; Python 3.12.
 echo   Astuce : CREER-INSTALLATEUR-SIRIUS.bat (racine du projet) installe
 echo   automatiquement Node.js et Python s'ils manquent.
 echo.
@@ -35,6 +35,13 @@ if %errorlevel% neq 0 (
     echo  [ERREUR] Node.js n'est pas installe.
     echo  Telechargez la version LTS : https://nodejs.org
     echo.
+    pause
+    exit /b 1
+)
+
+call node scripts\check-node-version.cjs
+if errorlevel 1 (
+    echo  [ERREUR] Mettez Node.js a jour avant de compiler.
     pause
     exit /b 1
 )
