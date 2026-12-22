@@ -504,7 +504,11 @@ def make_payments_router(db):
                     upsert=True,
                 )
         elif t in {"invoice.payment_succeeded", "invoice.payment_failed"}:
-            subscription_id = obj.get("subscription")
+            subscription_id = obj.get("subscription") or (
+                ((obj.get("parent") or {}).get("subscription_details") or {}).get("subscription")
+            )
+            if isinstance(subscription_id, dict):
+                subscription_id = subscription_id.get("id")
             if subscription_id:
                 await _ordered_stripe_update(
                     db.user_licenses,

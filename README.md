@@ -460,6 +460,8 @@ Une session Checkout terminée n'est pas nécessairement payée : le suivi ne
 marque le paiement reçu qu'avec `payment_status=paid`. Une licence est activée
 après confirmation du paiement (ou `no_payment_required`) ; les paiements
 différés sont activés par `checkout.session.async_payment_succeeded`.
+Les événements de facture reconnaissent les anciens et nouveaux formats Stripe
+pour identifier l'abonnement concerné.
 Un webhook n'est marqué traité qu'après ses écritures : une erreur de base
 permet ainsi à Stripe de le rejouer.
 

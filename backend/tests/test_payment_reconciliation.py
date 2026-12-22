@@ -1,5 +1,9 @@
 """Offline payment reconciliation regressions; Stripe calls are always stubbed."""
 import asyncio
+import hashlib
+import hmac
+import json
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -95,3 +99,64 @@ def test_older_subscription_webhook_cannot_restore_previous_license_state(tmp_pa
     license_doc = asyncio.run(db.user_licenses.find_one({"user_id": "u1"}))
     assert license_doc["status"] == "active"
     assert license_doc["stripe_event_created"] == 200
+
+
+@pytest.mark.parametrize("invoice", [
+    {"subscription": "sub_invoice"},
+    {"parent": {"type": "subscription_details", "subscription_details": {"subscription": "sub_invoice"}}},
+    {"parent": {"type": "subscription_details", "subscription_details": {"subscription": {"id": "sub_invoice"}}}},
+], ids=["legacy", "current", "expanded"])
+@pytest.mark.parametrize("event_type,initial,expected", [
+    ("invoice.payment_succeeded", "past_due", "active"),
+    ("invoice.payment_failed", "active", "past_due"),
+])
+def test_invoice_webhook_updates_the_matching_subscription(tmp_path, monkeypatch, invoice, event_type, initial, expected):
+    db = LocalDocStore(tmp_path / "invoice-webhook.db")
+    asyncio.run(db.user_licenses.insert_one({
+        "user_id": "u1", "stripe_subscription_id": "sub_invoice", "status": initial,
+        "stripe_event_created": 100,
+    }))
+    asyncio.run(db.user_licenses.insert_one({
+        "user_id": "u2", "stripe_subscription_id": "sub_other", "status": initial,
+    }))
+    event = {"id": "evt_invoice", "created": 200, "type": event_type, "data": {"object": invoice}}
+    monkeypatch.setattr(payments_api.stripe.Webhook, "construct_event", lambda *args: event)
+    client = client_for(db)
+    assert client.post("/api/stripe/webhook", content="{}").status_code == 200
+    license_doc = asyncio.run(db.user_licenses.find_one({"user_id": "u1"}))
+    assert (license_doc["status"], license_doc["stripe_event_created"]) == (expected, 200)
+    assert asyncio.run(db.user_licenses.find_one({"user_id": "u2"}))["status"] == initial
+    assert client.post("/api/stripe/webhook", content="{}").json() == {"status": "already_processed"}
+    event.update(id="evt_older_invoice", created=99,
+                 type="invoice.payment_failed" if event_type.endswith("succeeded") else "invoice.payment_succeeded")
+    assert client.post("/api/stripe/webhook", content="{}").status_code == 200
+    assert asyncio.run(db.user_licenses.find_one({"user_id": "u1"}))["status"] == expected
+
+
+def test_invoice_without_subscription_does_not_change_licenses(tmp_path, monkeypatch):
+    db = LocalDocStore(tmp_path / "one-time-invoice.db")
+    asyncio.run(db.user_licenses.insert_one({"user_id": "u1", "status": "active"}))
+    event = {"id": "evt_one_time", "created": 200, "type": "invoice.payment_failed",
+             "data": {"object": {"parent": None}}}
+    monkeypatch.setattr(payments_api.stripe.Webhook, "construct_event", lambda *args: event)
+    assert client_for(db).post("/api/stripe/webhook", content="{}").status_code == 200
+    assert asyncio.run(db.user_licenses.find_one({"user_id": "u1"}))["status"] == "active"
+
+
+def test_signed_current_invoice_webhook_updates_the_license(tmp_path, monkeypatch):
+    db = LocalDocStore(tmp_path / "signed-invoice.db")
+    asyncio.run(db.user_licenses.insert_one({
+        "user_id": "u1", "stripe_subscription_id": "sub_invoice", "status": "past_due",
+    }))
+    secret = "whsec_test_only"
+    monkeypatch.setattr(payments_api, "STRIPE_WEBHOOK_SECRET", secret)
+    event = {"id": "evt_signed", "created": 200, "type": "invoice.payment_succeeded", "data": {"object": {
+        "parent": {"type": "subscription_details", "subscription_details": {"subscription": "sub_invoice"}},
+    }}}
+    payload = json.dumps(event).encode()
+    timestamp = int(time.time())
+    signature = hmac.new(secret.encode(), str(timestamp).encode() + b"." + payload, hashlib.sha256).hexdigest()
+    response = client_for(db).post("/api/stripe/webhook", content=payload,
+                                   headers={"stripe-signature": f"t={timestamp},v1={signature}"})
+    assert response.status_code == 200
+    assert asyncio.run(db.user_licenses.find_one({"user_id": "u1"}))["status"] == "active"
