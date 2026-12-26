@@ -3,6 +3,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { X, Plus, Trash2, ChevronLeft, ChevronRight, BellRing, TrendingUp, FileText, Receipt, Swords, Send, Award, History, Target, Mail, Download, Euro, Copy, ExternalLink, Loader2, CheckCircle2 } from "lucide-react";
 import { speakAsCharacter, cancelSpeech } from "@/voice";
 import { ConfirmButton } from "@/ConfirmButton";
+import { requireThemisSmtp } from "@/themisSmtp";
 import "./AgoraPipeline.css";
 
 const API = (process.env.REACT_APP_BACKEND_URL || "") + "/api";
@@ -12,14 +13,6 @@ const euro = (v) => new Intl.NumberFormat("fr-FR", { style: "currency", currency
 const today = () => new Date().toISOString().slice(0, 10);
 import { loadApiKeys } from "@/apiKeyStorage";
 const getKeys = () => loadApiKeys();
-const getSmtp = () => {
-  try {
-    const b = JSON.parse(localStorage.getItem("themis_keys")) || {};
-    return (b.smtp_host || "").trim()
-      ? { host: b.smtp_host.trim(), port: Number(b.smtp_port || 587), user: b.smtp_user || "", password: b.smtp_pass || "", from_email: b.smtp_from || "", from_name: b.smtp_name || "HERMÈS AGORA — ΣIRIUS" }
-      : {};
-  } catch (e) { return {}; }
-};
 
 // ---- Coaching objections : Hermès Agora joue un prospect difficile ----
 function AgoraCoach() {
@@ -167,6 +160,8 @@ export default function AgoraPipeline({ onClose, onOpenThemis, guidedDemo = fals
   const [objEdit, setObjEdit] = useState("");
   const [objEditing, setObjEditing] = useState(false);
   const [relancing, setRelancing] = useState("");
+  const [relanceDraft, setRelanceDraft] = useState(null);
+  const [relanceNotice, setRelanceNotice] = useState("");
   const [proposalBusy, setProposalBusy] = useState(null);
 
   const loadObjectif = useCallback(async () => {
@@ -245,28 +240,29 @@ export default function AgoraPipeline({ onClose, onOpenThemis, guidedDemo = fals
   };
 
   // Historique des encaissements + relances impayés
-  const smtpConf = () => {
-    let k = {};
-    k = loadApiKeys();
-    if (!(k.smtp_host || "").trim()) return null;
-    return { host: k.smtp_host.trim(), port: Number(k.smtp_port || 587), user: k.smtp_user || "", password: k.smtp_pass || "", from_email: k.smtp_from || "", from_name: k.smtp_name || "HERMÈS AGORA — ΣIRIUS" };
-  };
   const [txs, setTxs] = useState([]);
   const [txMsg, setTxMsg] = useState("");
-  const autoRemindDone = useRef(false);
+  const [remindingId, setRemindingId] = useState(null);
 
   const loadTxs = useCallback(async () => {
     try {
       const r = await fetch(`${API}/payments/transactions`);
+      if (!r.ok) throw new Error("Chargement impossible");
       const d = await r.json();
       setTxs(d.transactions || []);
-      return d.transactions || [];
-    } catch (e) { return []; }
+    } catch (e) { setTxMsg("Impossible de charger les encaissements. Réessayez en rouvrant cet onglet."); }
   }, []);
 
-  const remind = useCallback(async (sessionId, silent = false) => {
-    const smtp = smtpConf();
-    if (!smtp) { if (!silent) setTxMsg("Serveur SMTP non configuré — renseignez-le dans THÉMIS (Réglages)."); return false; }
+  const remind = useCallback(async (sessionId) => {
+    if (remindingId) return;
+    let smtp;
+    try {
+      smtp = requireThemisSmtp("HERMÈS AGORA — ΣIRIUS");
+    } catch (error) {
+      setTxMsg(error.message);
+      return;
+    }
+    setTxMsg(""); setRemindingId(sessionId);
     try {
       const r = await fetch(`${API}/payments/remind`, {
         method: "POST",
@@ -274,28 +270,15 @@ export default function AgoraPipeline({ onClose, onOpenThemis, guidedDemo = fals
         body: JSON.stringify({ session_id: sessionId, smtp }),
       });
       const d = await r.json().catch(() => ({}));
-      if (r.ok) { if (!silent) setTxMsg(`Relance envoyée à ${d.to}.`); return true; }
-      if (!silent) setTxMsg(typeof d.detail === "string" ? d.detail : "Relance impossible.");
-    } catch (e) { if (!silent) setTxMsg("Relance impossible — backend injoignable."); }
-    return false;
-  }, []);
+      if (r.ok) { setTxMsg(`Relance envoyée à ${d.to}.`); loadTxs(); }
+      else setTxMsg(typeof d.detail === "string" ? d.detail : "Relance impossible.");
+    } catch (e) { setTxMsg("Relance impossible — backend injoignable."); }
+    finally { setRemindingId(null); }
+  }, [loadTxs, remindingId]);
 
-  // Relance automatique : impayés de plus de 3 jours, jamais relancés, avec email client + SMTP configuré
   useEffect(() => {
-    if (view !== "paiements" || autoRemindDone.current) return;
-    autoRemindDone.current = true;
-    (async () => {
-      const list = await loadTxs();
-      if (!smtpConf()) return;
-      const limit = Date.now() - 3 * 24 * 3600 * 1000;
-      const targets = list.filter((t) => t.payment_status === "pending" && !t.reminded_at && t.deal_email && new Date(t.created_at).getTime() < limit);
-      let sent = 0;
-      for (const t of targets.slice(0, 5)) {
-        if (await remind(t.session_id, true)) sent += 1;
-      }
-      if (sent > 0) { setTxMsg(`Hermès a relancé automatiquement ${sent} impayé${sent > 1 ? "s" : ""} de plus de 3 jours.`); loadTxs(); }
-    })();
-  }, [view, loadTxs, remind]);
+    if (view === "paiements") loadTxs();
+  }, [view, loadTxs]);
 
   const downloadReceipt = async (sessionId) => {
     try {
@@ -376,20 +359,49 @@ export default function AgoraPipeline({ onClose, onOpenThemis, guidedDemo = fals
     } catch (e) { setErr("Génération Thémis impossible — backend injoignable."); }
   };
 
-  const relancer = async (deal) => {
-    setErr(""); setRelancing(deal.id);
+  const prepareRelance = (deal) => {
+    setErr(""); setRelanceNotice("");
+    if (!deal.email?.trim()) {
+      setErr("Ajoutez une adresse e-mail à ce prospect avant de préparer la relance.");
+      return;
+    }
+    setRelanceDraft({
+      id: deal.id, to: deal.email.trim(), subject: "Suivi de votre projet",
+      message: `Bonjour ${deal.nom},\n\nJe me permets de vous contacter au sujet de votre projet.\n\nJe reste à votre disposition si vous souhaitez en discuter.\n\nCordialement,`,
+    });
+  };
+
+  const relancer = async () => {
+    if (!relanceDraft || relancing) return;
+    let smtp;
     try {
-      const r = await fetch(`${API}/agora/deals/${deal.id}/relance`, {
+      smtp = requireThemisSmtp("HERMÈS AGORA — ΣIRIUS");
+    } catch (error) {
+      setErr(error.message);
+      return;
+    }
+    setErr(""); setRelanceNotice(""); setRelancing(relanceDraft.id);
+    try {
+      const r = await fetch(`${API}/agora/deals/${relanceDraft.id}/relance`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ smtp: getSmtp() }),
+        body: JSON.stringify({ smtp, to: relanceDraft.to, subject: relanceDraft.subject, message: relanceDraft.message, confirm: true }),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(typeof d.detail === "string" ? d.detail : "Relance impossible."); setRelancing(""); return; }
+      if (!r.ok) { setErr(typeof d.detail === "string" ? d.detail : "Relance impossible."); return; }
+      if (d.ok !== true || typeof d.sent_to !== "string" || typeof d.tracking_saved !== "boolean") {
+        setRelanceDraft(null);
+        setErr("État de l'envoi inconnu. Vérifiez votre messagerie avant de réessayer.");
+        return;
+      }
+      setRelanceDraft(null);
+      setRelanceNotice(d.tracking_saved
+        ? `Relance envoyée à ${d.sent_to}. Prochaine date de suivi dans sept jours.`
+        : `Relance envoyée à ${d.sent_to}, mais le suivi n'a pas pu être enregistré. Ne renvoyez pas le message.`);
       cancelSpeech();
-      speakAsCharacter(`Relance envoyée à ${d.sent_to}. Prochaine relance programmée dans sept jours.`, { module: "HERMÈS AGORA#" });
+      speakAsCharacter(`Relance envoyée à ${d.sent_to}.`, { module: "HERMÈS AGORA#" });
       await load();
-    } catch (e) { setErr("Relance impossible — backend injoignable."); }
-    setRelancing("");
+    } catch (e) { setErr("État de l'envoi inconnu. Vérifiez votre messagerie avant de réessayer."); }
+    finally { setRelancing(""); }
   };
 
   const isLate = (d) => d.relance && d.relance <= today() && !["GAGNÉ", "PERDU"].includes(d.etape);
@@ -419,6 +431,7 @@ export default function AgoraPipeline({ onClose, onOpenThemis, guidedDemo = fals
       {view === "coach" ? <AgoraCoach /> : view === "paiements" ? (
         <div className="ag-payments" data-testid="agora-payments-view">
           {txMsg && <div className="cal-notice" data-testid="agora-tx-msg">{txMsg}</div>}
+          <p>Les relances sont envoyées uniquement lorsque vous cliquez sur RELANCER.</p>
           <div className="ag-tx-summary">
             {(() => {
               const paid = txs.filter((t) => t.payment_status === "paid");
@@ -441,8 +454,8 @@ export default function AgoraPipeline({ onClose, onOpenThemis, guidedDemo = fals
                 </button>
               )}
               {t.payment_status === "pending" && (
-                <button className="ag-pay-btn" onClick={() => remind(t.session_id)} data-testid={`agora-remind-${t.session_id.slice(-8)}`}>
-                  <BellRing size={11} /> RELANCER{t.reminded_at ? ` (${t.reminded_at.slice(5, 10)})` : ""}
+                <button className="ag-pay-btn" onClick={() => remind(t.session_id)} disabled={!!remindingId} data-testid={`agora-remind-${t.session_id.slice(-8)}`}>
+                  <BellRing size={11} /> {remindingId === t.session_id ? "ENVOI…" : `RELANCER${t.reminded_at ? ` (${t.reminded_at.slice(5, 10)})` : ""}`}
                 </button>
               )}
             </div>
@@ -488,6 +501,26 @@ export default function AgoraPipeline({ onClose, onOpenThemis, guidedDemo = fals
             <button onClick={addDeal} disabled={busy || !form.nom.trim()} data-testid="agora-add-btn"><Plus size={14} /> AJOUTER</button>
           </div>}
           {err && <div className="ag-err" data-testid="agora-error">{err}</div>}
+          {relanceNotice && <div className="cal-notice" role="status" data-testid="agora-relance-notice">{relanceNotice}</div>}
+          {relanceDraft && <form className="ag-form ag-relance-preview" data-testid="agora-relance-preview" onSubmit={(event) => { event.preventDefault(); relancer(); }}>
+            <h2>Vérifier la relance</h2>
+            <p>Destinataire : <strong>{relanceDraft.to}</strong></p>
+            <label>Objet
+              <input value={relanceDraft.subject} maxLength={200} required disabled={!!relancing} data-testid="agora-relance-subject"
+                onChange={(event) => setRelanceDraft({ ...relanceDraft, subject: event.target.value })} />
+            </label>
+            <label>Message
+              <textarea value={relanceDraft.message} maxLength={5000} required disabled={!!relancing} data-testid="agora-relance-message"
+                onChange={(event) => setRelanceDraft({ ...relanceDraft, message: event.target.value })} />
+            </label>
+            <p>La signature du compte sera ajoutée. Aucun envoi sans confirmation.</p>
+            <div>
+              <button type="submit" disabled={!!relancing || !relanceDraft.subject.trim() || !relanceDraft.message.trim()} data-testid="agora-relance-confirm">
+                {relancing ? "ENVOI…" : "CONFIRMER L’ENVOI"}
+              </button>
+              <button type="button" disabled={!!relancing} onClick={() => setRelanceDraft(null)} data-testid="agora-relance-cancel">ANNULER</button>
+            </div>
+          </form>}
 
           <div className="ag-board" data-testid="agora-board">
             {shownStages.map((st) => {
@@ -512,10 +545,10 @@ export default function AgoraPipeline({ onClose, onOpenThemis, guidedDemo = fals
                       {d.relance && (
                         <div className={`ag-card-relance ${isLate(d) ? "late" : ""}`}>
                           <BellRing size={11} /> Relance {new Date(d.relance + "T00:00:00").toLocaleDateString("fr-FR")}
-                          {!["GAGNÉ", "PERDU"].includes(st) && (
-                            <button className={`ag-relancer ${isLate(d) ? "late" : ""}`} disabled={relancing === d.id}
-                              onClick={() => relancer(d)} title="Envoyer l'e-mail de relance" data-testid={`agora-relancer-${d.id}`}>
-                              <Mail size={10} /> {relancing === d.id ? "ENVOI…" : "RELANCER"}
+                          {!guidedDemo && !["GAGNÉ", "PERDU"].includes(st) && (
+                            <button className={`ag-relancer ${isLate(d) ? "late" : ""}`} disabled={!!relancing}
+                              onClick={() => prepareRelance(d)} title="Préparer l'e-mail de relance" data-testid={`agora-relancer-${d.id}`}>
+                              <Mail size={10} /> PRÉPARER RELANCE
                             </button>
                           )}
                         </div>

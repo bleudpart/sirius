@@ -8,20 +8,10 @@ import MythosBackdrop from "@/MythosBackdrop";
 import { ConfirmButton } from "@/ConfirmButton";
 import { speakAsCharacter, cancelSpeech } from "@/voice";
 import { API_BASE_URL, resolveBackendUrl } from "@/lib/api";
+import { requireThemisSmtp } from "@/themisSmtp";
 
 const API = API_BASE_URL;
 const OLD_LOCAL_KEY = "sirius_consult_history";
-
-const smtpConf = () => {
-  let k = {};
-  k = loadApiKeys();
-  if (!(k.smtp_host || "").trim()) return null;
-  return {
-    host: k.smtp_host.trim(), port: Number(k.smtp_port || 587),
-    user: k.smtp_user || "", password: k.smtp_pass || "",
-    from_email: k.smtp_from || "", from_name: k.smtp_name || "ΣIRIUS — PANTHÉON",
-  };
-};
 
 const CONF = {
   "SOLON#": {
@@ -146,8 +136,10 @@ export default function ConsultPanel({ module, onClose }) {
   };
 
   const openMail = (q, a, dateStr) => {
-    if (!smtpConf()) {
-      setNotice("Serveur SMTP non configuré — renseignez-le dans THÉMIS (onglet Réglages) pour envoyer des emails.");
+    try {
+      requireThemisSmtp("ΣIRIUS — PANTHÉON");
+    } catch (error) {
+      setNotice(error.message);
       return;
     }
     setNotice("");
@@ -156,6 +148,13 @@ export default function ConsultPanel({ module, onClose }) {
 
   const sendMail = async () => {
     if (!mail || !mail.to.trim() || mailBusy) return;
+    let smtp;
+    try {
+      smtp = requireThemisSmtp("ΣIRIUS — PANTHÉON");
+    } catch (error) {
+      setNotice(error.message);
+      return;
+    }
     setMailBusy(true); setNotice("");
     try {
       const r = await fetch(`${API}/mythos/consult/email`, {
@@ -163,7 +162,7 @@ export default function ConsultPanel({ module, onClose }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           module, question: mail.q, reponse: mail.a, date: mail.date,
-          to: mail.to.trim(), subject: mail.subject, smtp: smtpConf() || {},
+          to: mail.to.trim(), subject: mail.subject, smtp,
         }),
       });
       const d = await r.json().catch(() => ({}));

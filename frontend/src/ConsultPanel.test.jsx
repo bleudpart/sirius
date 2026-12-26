@@ -9,7 +9,7 @@ jest.mock("./voice", () => ({
   speakAsCharacter: jest.fn(),
   cancelSpeech: jest.fn(),
 }));
-jest.mock("./apiKeyStorage", () => ({ loadApiKeys: () => ({}) }));
+jest.mock("./apiKeyStorage", () => ({ loadApiKeys: () => ({}), assertSecureKeyTransport: jest.fn() }));
 
 const originalFetch = global.fetch;
 let host;
@@ -88,6 +88,7 @@ test("une erreur ne devient pas un plan et le PDF garde la question associée au
     }
     return { ok: true, json: async () => ({ history: [] }) };
   });
+
   const createObjectURL = URL.createObjectURL;
   const revokeObjectURL = URL.revokeObjectURL;
   URL.createObjectURL = jest.fn(() => "blob:test");
@@ -117,4 +118,50 @@ test("une erreur ne devient pas un plan et le PDF garde la question associée au
     URL.createObjectURL = createObjectURL;
     URL.revokeObjectURL = revokeObjectURL;
   }
+});
+
+test.each([
+  ["SOLON#", "solon", () => <ConsultPanel module="SOLON#" onClose={() => {}} />],
+  ["PROMÉTHÉE#", "promethee", () => <PrometheePanel onClose={() => {}} />],
+])("%s envoie la consultation avec les réglages SMTP enregistrés dans Thémis", async (module, slug, panel) => {
+  localStorage.setItem("themis_keys", JSON.stringify({
+    smtp_host: " smtp.example.test ", smtp_port: "465", smtp_user: "user@example.test",
+    smtp_pass: "test-password", smtp_from: "sender@example.test", smtp_name: "Atelier test",
+  }));
+  global.fetch = jest.fn(async (url, options = {}) => {
+    if (options.method === "POST") return { ok: true, json: async () => ({}) };
+    return { ok: true, json: async () => ({ history: [{ id: "1", q: "Question initiale", a: "Réponse test", date: "2026-01-01" }] }) };
+  });
+  await act(async () => root.render(panel()));
+  await act(async () => host.querySelector(`[data-testid="${slug}-history-mail"]`).click());
+  const to = host.querySelector(`[data-testid="${slug}-mail-to"]`);
+  const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+  await act(async () => { setValue.call(to, "destinataire@example.test"); to.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => host.querySelector(`[data-testid="${slug}-mail-send-btn"]`).click());
+  const [, options] = global.fetch.mock.calls.find(([url]) => String(url).endsWith("/mythos/consult/email"));
+  expect(JSON.parse(options.body)).toMatchObject({
+    module, question: "Question initiale", reponse: "Réponse test", to: "destinataire@example.test",
+    smtp: { host: "smtp.example.test", port: 465, user: "user@example.test", password: "test-password",
+      from_email: "sender@example.test", from_name: "Atelier test" },
+  });
+});
+
+test("Prométhée signale une configuration absente ou modifiée avant l'envoi", async () => {
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({
+    history: [{ id: "1", q: "Projet", a: "Plan", date: "2026-01-01" }],
+  }) }));
+  await act(async () => root.render(<PrometheePanel onClose={() => {}} />));
+  const open = () => host.querySelector('[data-testid="promethee-history-mail"]').click();
+  await act(async () => open());
+  expect(host.querySelector('[data-testid="promethee-notice"]').textContent).toContain("THÉMIS");
+  expect(host.querySelector('[data-testid="promethee-mail-form"]')).toBeNull();
+  localStorage.setItem("themis_keys", JSON.stringify({ smtp_host: "smtp.example.test" }));
+  await act(async () => open());
+  const to = host.querySelector('[data-testid="promethee-mail-to"]');
+  const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+  await act(async () => { setValue.call(to, "destinataire@example.test"); to.dispatchEvent(new Event("input", { bubbles: true })); });
+  localStorage.setItem("themis_keys", "{");
+  await act(async () => host.querySelector('[data-testid="promethee-mail-send-btn"]').click());
+  expect(host.querySelector('[data-testid="promethee-notice"]').textContent).toContain("Impossible de lire les réglages SMTP");
+  expect(global.fetch.mock.calls.some(([url]) => String(url).endsWith("/mythos/consult/email"))).toBe(false);
 });

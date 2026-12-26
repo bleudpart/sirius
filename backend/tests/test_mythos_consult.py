@@ -428,3 +428,106 @@ def test_agora_proposal_pdf_is_private_to_the_deal_owner(env, monkeypatch):
     assert printable.headers["content-type"].startswith("text/html")
     assert "Audit HACCP et formation équipe" in printable.text
     assert "1 234,50 €" in printable.text and "Proposition valable 30 jours" in printable.text
+
+
+def _agora_relance_case(env):
+    alice = login(env.db, "alice")
+    created = env.client.post("/api/agora/deals", headers=alice, json={
+        "nom": "Jeanne", "email": "client@example.test", "etape": "PROPOSITION",
+    })
+    deal_id = created.json()["deal"]["id"]
+    body = {
+        "to": "client@example.test", "subject": "Suivi de votre projet",
+        "message": "Bonjour,\n\nMessage vérifié.\n\nCordialement.", "confirm": True,
+        "smtp": {"host": "smtp.example.test", "port": 587, "user": "user@example.test", "password": "test-password"},
+    }
+    return alice, deal_id, body
+
+
+def test_agora_relance_requires_owner_confirmation_and_unchanged_recipient(env, monkeypatch):
+    alice, deal_id, body = _agora_relance_case(env)
+    bob = login(env.db, "bob")
+    monkeypatch.setattr(themis_api, "_send_smtp", lambda *args, **kwargs: pytest.fail("SMTP contacted"))
+    post = lambda headers, payload: env.client.post(f"/api/agora/deals/{deal_id}/relance", headers=headers, json=payload)
+    assert post(bob, body).status_code == 404
+    assert post(alice, {**body, "confirm": False}).status_code == 400
+    assert post(alice, {**body, "to": "autre@example.test"}).status_code == 409
+    assert post(alice, {**body, "subject": "Sujet\nBcc: autre@example.test"}).status_code == 400
+    assert post(alice, {**body, "message": " "}).status_code == 400
+    assert post(alice, {**body, "smtp": {}}).status_code == 400
+    assert post(alice, {**body, "smtp": {**body["smtp"], "port": 143}}).status_code == 400
+    stored = asyncio.run(env.db.agora_deals.find_one({"id": deal_id}))
+    assert "relances_envoyees" not in stored
+
+
+def test_agora_relance_rejects_internal_smtp_hosts(env, monkeypatch):
+    alice, deal_id, body = _agora_relance_case(env)
+    monkeypatch.setattr(themis_api, "_send_smtp", lambda *args, **kwargs: pytest.fail("SMTP contacted"))
+    monkeypatch.setattr(personal_mail.socket, "getaddrinfo", lambda *args, **kwargs: [(2, 1, 6, "", ("127.0.0.1", 587))])
+    response = env.client.post(f"/api/agora/deals/{deal_id}/relance", headers=alice, json=body)
+    assert response.status_code == 400 and "non autorisé" in response.json()["detail"]
+
+
+def test_agora_relance_sends_confirmed_message_and_updates_only_owner_deal(env, monkeypatch):
+    alice, deal_id, body = _agora_relance_case(env)
+    sent = []
+    monkeypatch.setattr(personal_mail, "_public_host", lambda host, port: None)
+    monkeypatch.setattr(themis_api, "_send_smtp", lambda *args, **kwargs: sent.append((args, kwargs)))
+    response = env.client.post(f"/api/agora/deals/{deal_id}/relance", headers=alice, json=body)
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "sent_to": "client@example.test", "tracking_saved": True}
+    [(args, kwargs)] = sent
+    assert args[1:4] == ("client@example.test", body["subject"], body["message"])
+    assert kwargs["require_tls"] is True and kwargs["signature_email"] == "alice@example.test"
+    stored = asyncio.run(env.db.agora_deals.find_one({"id": deal_id}))
+    assert stored["relances_envoyees"] == 1
+    assert stored["relance"] == (datetime.now(timezone.utc) + timedelta(days=7)).date().isoformat()
+
+
+def test_agora_relance_failure_does_not_update_or_expose_smtp_credentials(env, monkeypatch):
+    alice, deal_id, body = _agora_relance_case(env)
+    monkeypatch.setattr(personal_mail, "_public_host", lambda host, port: None)
+    def fail(*args, **kwargs):
+        raise smtplib.SMTPNotSupportedError("test-password")
+    monkeypatch.setattr(themis_api, "_send_smtp", fail)
+    response = env.client.post(f"/api/agora/deals/{deal_id}/relance", headers=alice, json=body)
+    assert response.status_code == 400 and "connexion chiffrée" in response.json()["detail"]
+    assert "test-password" not in response.text
+    assert "relances_envoyees" not in asyncio.run(env.db.agora_deals.find_one({"id": deal_id}))
+
+
+def test_agora_relance_reports_sent_when_tracking_fails(env, monkeypatch):
+    alice, deal_id, body = _agora_relance_case(env)
+    monkeypatch.setattr(personal_mail, "_public_host", lambda host, port: None)
+    sent = []
+    monkeypatch.setattr(themis_api, "_send_smtp", lambda *args, **kwargs: sent.append(True))
+    original_update = env.db._update
+    def fail(collection, *args, **kwargs):
+        if collection == "agora_deals":
+            raise OSError("Base indisponible")
+        return original_update(collection, *args, **kwargs)
+    monkeypatch.setattr(env.db, "_update", fail)
+    response = env.client.post(f"/api/agora/deals/{deal_id}/relance", headers=alice, json=body)
+    assert response.status_code == 200 and response.json()["tracking_saved"] is False
+    assert sent == [True]
+
+
+def test_smtp_requires_tls_before_login_when_requested(monkeypatch):
+    calls = []
+    class NoTls:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def starttls(self, **kwargs):
+            calls.append("starttls")
+            raise smtplib.SMTPNotSupportedError("TLS unavailable")
+        def login(self, *args):
+            calls.append("login")
+        def send_message(self, *args):
+            calls.append("send")
+    monkeypatch.setattr(themis_api.smtplib, "SMTP", lambda *args, **kwargs: NoTls())
+    conf = themis_api.SmtpConf(host="smtp.example.test", user="sender@example.test", password="test-password")
+    with pytest.raises(smtplib.SMTPNotSupportedError):
+        themis_api._send_smtp(conf, "client@example.test", "Sujet", "Message", b"", "", require_tls=True)
+    assert calls == ["starttls"]

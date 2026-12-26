@@ -7,21 +7,11 @@ import { X, Flame, Loader2, ArrowRight, Volume2, History, Trash2, FileDown, Mail
 import MythosBackdrop from "@/MythosBackdrop";
 import { ConfirmButton } from "@/ConfirmButton";
 import { speakAsCharacter, cancelSpeech } from "@/voice";
+import { requireThemisSmtp } from "@/themisSmtp";
 
 const API = (process.env.REACT_APP_BACKEND_URL || "") + "/api";
 const MODULE = "PROMÉTHÉE#";
 const OLD_LOCAL_KEY = "sirius_consult_history";
-
-const smtpConf = () => {
-  let k = {};
-  k = loadApiKeys();
-  if (!(k.smtp_host || "").trim()) return null;
-  return {
-    host: k.smtp_host.trim(), port: Number(k.smtp_port || 587),
-    user: k.smtp_user || "", password: k.smtp_pass || "",
-    from_email: k.smtp_from || "", from_name: k.smtp_name || "ΣIRIUS — PANTHÉON",
-  };
-};
 
 const CONF = {
   title: "PROMÉTHÉE — GESTION DE PROJET",
@@ -141,8 +131,10 @@ export default function PrometheePanel({ onClose }) {
   };
 
   const openMail = (q, a, dateStr) => {
-    if (!smtpConf()) {
-      setNotice("Serveur SMTP indisponible pour Prométhée. Vérifiez la configuration avant d’envoyer un e-mail.");
+    try {
+      requireThemisSmtp("ΣIRIUS — PANTHÉON");
+    } catch (error) {
+      setNotice(error.message);
       return;
     }
     setNotice("");
@@ -151,6 +143,13 @@ export default function PrometheePanel({ onClose }) {
 
   const sendMail = async () => {
     if (!mail || !mail.to.trim() || mailBusy) return;
+    let smtp;
+    try {
+      smtp = requireThemisSmtp("ΣIRIUS — PANTHÉON");
+    } catch (error) {
+      setNotice(error.message);
+      return;
+    }
     setMailBusy(true); setNotice("");
     try {
       const r = await fetch(`${API}/mythos/consult/email`, {
@@ -158,7 +157,7 @@ export default function PrometheePanel({ onClose }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           module: MODULE, question: mail.q, reponse: mail.a, date: mail.date,
-          to: mail.to.trim(), subject: mail.subject, smtp: smtpConf() || {},
+          to: mail.to.trim(), subject: mail.subject, smtp,
         }),
       });
       const d = await r.json().catch(() => ({}));

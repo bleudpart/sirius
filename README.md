@@ -886,6 +886,15 @@ Chaque rubrique précise son rôle. THÉMIS dispose de tableaux avec en-têtes e
 libellés sur les petites cartes mobiles et boutons de stock nommés. Ces changements
 de disposition n'autorisent aucune nouvelle action automatique : les confirmations
 de suppression et la vérification du courriel avant envoi restent inchangées.
+Les envois de SOLON et PROMÉTHÉE ainsi que les relances d'HERMÈS AGORA utilisent
+les réglages SMTP enregistrés dans THÉMIS, onglet CLÉS API. Les relances d'impayés
+d'HERMÈS AGORA sont manuelles : ouvrir les encaissements n'envoie aucun courriel.
+La relance commerciale d'un prospect présente un objet et un message modifiables
+à confirmer avant l'envoi ; la signature du compte est ajoutée au message.
+Elle exige un serveur SMTP public, un port 465 ou 587 et une connexion chiffrée.
+Après envoi, une prochaine date de suivi est inscrite dans sept jours, sans envoi
+automatique. Si son enregistrement échoue, l'envoi est signalé sans proposer de
+le répéter.
 Ce socle ne vaut pas certification de tous les parcours de tous les modules.
 
 Les panneaux spécialisés ATLAS, KERAUNOS, ESPACE, PLANS, statut des clés et

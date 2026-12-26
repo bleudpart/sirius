@@ -6,6 +6,7 @@ import os
 import re
 import sqlite3
 import smtplib
+import ssl
 import uuid
 import zipfile
 from datetime import date, datetime, timezone
@@ -276,6 +277,7 @@ def _send_smtp(
     *,
     signature_name=None,
     signature_email=None,
+    require_tls=False,
 ):
     msg = EmailMessage()
     sender = conf.from_email or conf.user
@@ -286,16 +288,21 @@ def _send_smtp(
     if pdf_bytes:
         msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf", filename=pdf_name)
     if int(conf.port) == 465:
-        with smtplib.SMTP_SSL(conf.host, int(conf.port), timeout=25) as s:
+        ssl_options = {"context": ssl.create_default_context()} if require_tls else {}
+        with smtplib.SMTP_SSL(conf.host, int(conf.port), timeout=25, **ssl_options) as s:
             if conf.user:
                 s.login(conf.user, conf.password)
             s.send_message(msg)
     else:
         with smtplib.SMTP(conf.host, int(conf.port), timeout=25) as s:
             try:
-                s.starttls()
+                if require_tls:
+                    s.starttls(context=ssl.create_default_context())
+                else:
+                    s.starttls()
             except smtplib.SMTPNotSupportedError:
-                pass
+                if require_tls:
+                    raise
             if conf.user:
                 s.login(conf.user, conf.password)
             s.send_message(msg)

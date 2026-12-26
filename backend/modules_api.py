@@ -280,6 +280,10 @@ class ObjectifIn(BaseModel):
 
 class RelanceIn(BaseModel):
     smtp: dict = {}
+    to: str = ""
+    subject: str = ""
+    message: str = ""
+    confirm: bool = False
 
 
 class CoachIn(BaseModel):
@@ -946,9 +950,50 @@ def make_modules_router(db):
         smtp = data.smtp or {}
         if not deal.get("email"):
             raise HTTPException(status_code=400, detail="Ce deal ne possède aucune adresse e-mail.")
-        if not smtp.get("host") or not smtp.get("from_email"):
-            raise HTTPException(status_code=400, detail="Configuration SMTP incomplète.")
-        raise HTTPException(status_code=501, detail="Envoi de relance non disponible dans ce mode.")
+        to = _consult_recipient(deal["email"])
+        if not data.confirm:
+            raise HTTPException(status_code=400, detail="Confirmez l'aperçu avant l'envoi.")
+        if data.to.strip().lower() != to.lower():
+            raise HTTPException(status_code=409, detail="Le destinataire a changé. Préparez à nouveau la relance.")
+        if deal.get("etape") in ("GAGNÉ", "PERDU"):
+            raise HTTPException(status_code=400, detail="Ce deal est clôturé.")
+        subject, message = data.subject.strip(), data.message.strip()
+        if not subject or len(subject) > 200 or "\n" in subject or "\r" in subject or not message or len(message) > 5000:
+            raise HTTPException(status_code=400, detail="Objet ou message de relance invalide.")
+        from email_signature import load_signature_identity
+        from personal_mail import _public_host
+        from themis_api import SmtpConf, _send_smtp
+        try:
+            conf = SmtpConf(**smtp)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Configuration SMTP invalide.")
+        if conf.port not in (465, 587) or not (conf.from_email or conf.user).strip():
+            raise HTTPException(status_code=400, detail="Renseignez un expéditeur et un port SMTP sécurisé (465 ou 587).")
+        await asyncio.to_thread(_public_host, conf.host, conf.port)
+        identity = await load_signature_identity(db, user["user_id"])
+        try:
+            await asyncio.to_thread(_send_smtp, conf, to, subject, message, b"", "", require_tls=True, **identity)
+        except smtplib.SMTPAuthenticationError:
+            raise HTTPException(status_code=400, detail="Authentification SMTP refusée. Vérifiez vos identifiants.")
+        except smtplib.SMTPNotSupportedError:
+            raise HTTPException(status_code=400, detail="Le serveur SMTP ne permet pas une connexion chiffrée.")
+        except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused, smtplib.SMTPDataError):
+            raise HTTPException(status_code=400, detail="Envoi refusé par le serveur SMTP.")
+        except (smtplib.SMTPException, OSError):
+            raise HTTPException(status_code=400, detail="État de l'envoi inconnu. Vérifiez votre messagerie avant de réessayer.")
+        sent_at = datetime.now(timezone.utc)
+        try:
+            result = await db.agora_deals.update_one(
+                {"id": deal_id, "user_id": user["user_id"]},
+                {"$set": {"relance": (sent_at + timedelta(days=7)).date().isoformat(),
+                          "updated_at": sent_at.isoformat()},
+                 "$inc": {"relances_envoyees": 1}},
+            )
+            tracking_saved = bool(result.matched_count)
+        except Exception:
+            logger.exception("Relance Agora envoyée, suivi non enregistré.")
+            tracking_saved = False
+        return {"ok": True, "sent_to": to, "tracking_saved": tracking_saved}
 
     @r.get("/agora/coach/history")
     async def get_agora_coach_history(request: Request):
