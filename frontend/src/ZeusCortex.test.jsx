@@ -28,12 +28,12 @@ const mount = async () => {
 function serve(handler) {
   global.fetch = jest.fn((url, options = {}) => {
     const path = String(url).slice(API_BASE_URL.length);
-    if (path === "/cortex/stats") return reply(200, { totaux: { commandes: 7 }, intents: [] });
-    if (path === "/cortex/dashboard?days=30") return reply(200, { journal: [], services: [], flows: [], timeline: [] });
     if (handler) {
       const result = handler(path, options);
       if (result) return result;
     }
+    if (path === "/cortex/stats") return reply(200, { totaux: { commandes: 7 }, intents: [] });
+    if (path === "/cortex/dashboard?days=30") return reply(200, { journal: [], services: [], flows: [], timeline: [] });
     if (path === "/cortex/analytique") return reply(200, current);
     if (path === "/finance/a/cerveau/analyse") return reply(202, { company_id: "a", acceptee: true });
     const match = path.match(/^\/finance\/a\/cerveau\/alertes\/(\d+)\/acquitter$/);
@@ -82,6 +82,73 @@ test("le contrat réel du backend affiche les trois cerveaux, les chiffres et la
   expect(host.querySelector('[data-testid="zeus-totals"]')).not.toBeNull();
   expect(host.querySelector('[data-testid="zeus-ask-input"]').placeholder).toContain("ΣIRIUS");
   expect(global.fetch.mock.calls.every(([url, opts]) => String(url).startsWith(API_BASE_URL) && opts.credentials === "include")).toBe(true);
+});
+
+test("une erreur des statistiques ne transforme pas les mesures manquantes en zéros", async () => {
+  serve((path) => path === "/cortex/stats" ? reply(503, { detail: "Indisponible" }) : null);
+  await mount();
+  expect(host.querySelector('[data-testid="zeus-error"]').textContent).toContain("Statistiques et ressources indisponibles");
+  expect(host.querySelector('[data-testid="zeus-cog"]').textContent).toBe("—");
+  expect(host.querySelector('[data-testid="zeus-speed"]').textContent).toBe("—");
+  expect(host.querySelector('[data-testid="zeus-totals"]').textContent).not.toContain("0");
+  expect(host.querySelector('[data-testid="zeus-rings"]')).toBeNull();
+  expect(host.querySelector('[data-testid="zeus-journal"]').textContent).toContain("Journal vide");
+});
+
+test("un zéro mesuré reste un zéro lorsque seul l'historique est indisponible", async () => {
+  serve((path) => {
+    if (path === "/cortex/stats") return reply(200, {
+      totaux: { commandes: 0, aujourdhui: 0 }, traitement_ms: 0, cpu: 0, ram: 0, disque: 0, intents: [],
+    });
+    if (path === "/cortex/dashboard?days=30") return reply(403, { detail: "Accès refusé" });
+    return null;
+  });
+  await mount();
+  expect(host.querySelector('[data-testid="zeus-error"]').textContent).toContain("Historique et journal indisponibles");
+  expect(host.querySelector('[data-testid="zeus-cog"]').textContent).toBe("0");
+  expect(host.querySelector('[data-testid="zeus-speed"]').textContent).toBe("0 ms");
+  expect(host.querySelector('[data-testid="zeus-rings"]').textContent).toContain("PROCESSEUR 0%");
+  expect(host.querySelector('[data-testid="zeus-journal"]').textContent).toContain("Mesure indisponible");
+});
+
+test("une erreur au rafraîchissement retire les anciennes valeurs et conserve l'autre source", async () => {
+  let blocked = false;
+  serve((path) => {
+    if (path === "/cortex/stats") return blocked
+      ? reply(403, { detail: "Accès révoqué" })
+      : reply(200, { totaux: { commandes: 7, aujourdhui: 3 }, traitement_ms: 12, intents: [] });
+    return null;
+  });
+  await mount();
+  expect(host.querySelector('[data-testid="zeus-cog"]').textContent).toBe("3");
+  blocked = true;
+  await act(async () => jest.advanceTimersByTime(8100));
+  expect(host.querySelector('[data-testid="zeus-cog"]').textContent).toBe("—");
+  expect(host.querySelector('[data-testid="zeus-speed"]').textContent).toBe("—");
+  expect(host.querySelector('[data-testid="zeus-journal"]').textContent).toContain("Journal vide");
+  expect(host.querySelector('[data-testid="zeus-error"]').textContent).toContain("Statistiques et ressources indisponibles");
+});
+
+test("une requête trop lente est interrompue puis une lecture ultérieure restaure les mesures", async () => {
+  let slow = true;
+  let signal;
+  serve((path, options) => {
+    if (path !== "/cortex/stats") return null;
+    if (!slow) return reply(200, { totaux: { aujourdhui: 5 }, intents: [] });
+    signal = options.signal;
+    return new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new DOMException("Annulé", "AbortError")), { once: true });
+    });
+  });
+  await mount();
+  await act(async () => jest.advanceTimersByTime(7500));
+  expect(signal.aborted).toBe(true);
+  expect(host.querySelector('[data-testid="zeus-error"]').textContent).toContain("Statistiques et ressources indisponibles");
+  expect(host.querySelector('[data-testid="zeus-journal"]').textContent).toContain("Journal vide");
+  slow = false;
+  await act(async () => jest.advanceTimersByTime(8000));
+  expect(host.querySelector('[data-testid="zeus-error"]')).toBeNull();
+  expect(host.querySelector('[data-testid="zeus-cog"]').textContent).toBe("5");
 });
 
 test("relance une analyse par POST sans aucune valeur financière", async () => {

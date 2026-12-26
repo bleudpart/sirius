@@ -254,6 +254,18 @@ test("retire les anciennes mesures après un message invalide ou un flux périm�
   expect(host.textContent).toContain("Flux périmé");
 });
 
+test("une connexion fermée ne présente pas une file vide comme une mesure disponible", async () => {
+  await mount();
+  expect(host.querySelector(".tri-jobs summary").textContent).toContain("(0)");
+  await act(async () => socket().disconnect(1006));
+  expect(host.querySelector(".tri-jobs summary").textContent).not.toContain("(0)");
+  expect(host.querySelector(".tri-jobs").textContent).toContain("File indisponible hors connexion");
+  expect(host.querySelector('[role="status"]').textContent).toContain("Reconnecter");
+  expect(host.querySelector(".tri-head p").textContent).toContain("source indisponible");
+  await click("Reconnecter");
+  expect(host.querySelector(".tri-jobs summary").textContent).toContain("(0)");
+});
+
 test("efface un résultat privé et ignore sa réponse tardive lors d'une révocation", async () => {
   rows = [makeJob()];
   await mount();

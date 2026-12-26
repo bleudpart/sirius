@@ -321,13 +321,16 @@ export default function ZeusTriCortex() {
   return <section className="tri-cortex" aria-label="TriCortex et ses quatre subagents" data-testid="zeus-tricortex">
     <header className="tri-head">
       <div><h2>TRICORTEX · SENTINEL MASTER</h2>
-        <p>Deux processeurs directs · quatre agents supervisés · {frame?.source === "cloud" ? "Cloud via relais" : "instance API"}</p></div>
+        <p>Deux processeurs directs · quatre agents supervisés · {frame ? (frame.source === "cloud" ? "Cloud via relais" : "instance API") : "source indisponible"}</p></div>
       <div className="tri-head-actions">
         {frame && <span className="tri-live-chip">En direct</span>}
         <button type="button" className="zcx-brain-button" onClick={() => setRefresh((value) => value + 1)}>Reconnecter</button>
       </div>
     </header>
-    {notice && <p role="status" className="tri-notice">{notice}</p>}
+    {notice && <div role="status" className="tri-notice">
+      <p>{notice}</p>
+      {notice !== "Connexion à Sentinel…" && <p>Utilisez « Reconnecter » pour réessayer. Les autres données de Zeus Cortex ont leur propre état.</p>}
+    </div>}
     <div className="tri-brains">
       {MAIN.map((id) => {
         const node = measured.get(id);
@@ -380,7 +383,7 @@ export default function ZeusTriCortex() {
       {" "}· {frame.edge_flows.length} flux récent(s) · {frame.dropped_events} notification(s) regroupée(s).
       Les résultats sont conservés dans la file durable.</p>}
     <details className="tri-jobs">
-      <summary>File locale et dernières analyses ({jobs.length})</summary>
+      <summary>File locale et dernières analyses{jobsLoaded ? ` (${jobs.length})` : ""}</summary>
       <p>Trois tentatives automatiques au maximum. Une lecture reste à vérifier ; elle ne valide ni réception physique ni écriture comptable.</p>
       {jobsError && <p role="alert" className="tri-notice">{jobsError}</p>}
       {!frame && <p>File indisponible hors connexion.</p>}

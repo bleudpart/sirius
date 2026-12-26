@@ -7267,6 +7267,30 @@ body[data-phase="dawn"] .antique-guardian { filter: brightness(1.12) contrast(1.
 .consult-hdel:hover { border-color: rgba(244, 63, 94, 0.6); color: #f43f5e; }
 .consult-hempty { font-size: 12px; color: #7c98a2; font-style: italic; }
 
+.promethee-start h2 {
+  margin: 0 0 7px; color: #f0dfb9; font: 600 21px/1.3 var(--pantheon-heading, Georgia, serif);
+  letter-spacing: normal;
+}
+.promethee-start p, .promethee-result-label {
+  margin: 0; color: #c3d0d5; font: 400 14px/1.5 var(--workspace-font, sans-serif); overflow-wrap: anywhere;
+}
+.promethee-hints { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+.promethee-hints span {
+  padding: 5px 9px; color: #e6d5aa; background: #100e09;
+  border: 1px solid rgba(216, 184, 117, .3); border-radius: 7px; font-size: 12px;
+}
+.promethee-label { color: #f0dfb9; font-size: 14px; font-weight: 600; }
+.promethee-error, .promethee-history-error {
+  margin: 0; padding: 10px 12px; color: #ffcabd; background: rgba(180, 60, 30, .13);
+  border-left: 3px solid #e89178; font-size: 14px; line-height: 1.5;
+}
+.promethee-history-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.promethee-screen .consult-hq {
+  min-width: 0; padding: 8px 0; border: 0; background: transparent; text-align: left; cursor: pointer;
+}
+.promethee-screen .consult-hq:focus-visible { outline: 2px solid #e2c78f; outline-offset: 2px; }
+.promethee-screen .consult-hempty { color: #b4c6cf; }
+
 /* ===== Gardien solide : plus d'effet holographique sur le personnage, halo au sol conservé ===== */
 .antique-guardian,
 body[data-phase] .antique-guardian {

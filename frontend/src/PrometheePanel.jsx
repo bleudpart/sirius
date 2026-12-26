@@ -30,7 +30,6 @@ const CONF = {
   name: "Prométhée",
   intro: "Prométhée. Je vois la fin du projet avant son commencement. Donnez-moi votre objectif.",
   placeholder: "Décrivez votre projet (but, délai, contraintes, équipe…)",
-  action: "PLAN DE PROJET",
   start: "J'étudie ton projet.",
   done: "Voici votre plan : objectif, jalons, risques, actions. Tout est à l'écran.",
 };
@@ -38,8 +37,11 @@ const CONF = {
 export default function PrometheePanel({ onClose }) {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
+  const [answerQuestion, setAnswerQuestion] = useState("");
+  const [consultError, setConsultError] = useState("");
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState([]);
+  const [historyState, setHistoryState] = useState("loading");
   const [pdfBusy, setPdfBusy] = useState(false);
   const [mail, setMail] = useState(null); // { q, a, date, to, subject }
   const [mailBusy, setMailBusy] = useState(false);
@@ -48,11 +50,18 @@ export default function PrometheePanel({ onClose }) {
   useEffect(() => () => cancelSpeech(), []);
 
   const refreshHistory = useCallback(async () => {
+    setHistoryState("loading");
     try {
       const r = await fetch(`${API}/mythos/consult/history?module=${encodeURIComponent(MODULE)}`);
+      if (!r.ok) throw new Error("Historique indisponible");
       const d = await r.json();
-      setHistory(d.history || []);
-    } catch (e) { /* hors ligne */ }
+      if (!Array.isArray(d.history)) throw new Error("Historique invalide");
+      setHistory(d.history);
+      setHistoryState("ready");
+    } catch (e) {
+      setHistory([]);
+      setHistoryState("error");
+    }
   }, []);
 
   // Migration unique : l'ancien historique local rejoint le cloud (les échecs restent en local)
@@ -85,7 +94,8 @@ export default function PrometheePanel({ onClose }) {
 
   const consult = async () => {
     if (!question.trim() || busy) return;
-    setBusy(true); setAnswer(""); setNotice("");
+    const submittedQuestion = question;
+    setBusy(true); setAnswer(""); setAnswerQuestion(""); setConsultError(""); setNotice("");
     cancelSpeech();
     speakAsCharacter(CONF.start, { module: MODULE });
     try {
@@ -94,17 +104,18 @@ export default function PrometheePanel({ onClose }) {
       const r = await fetch(`${API}/mythos/consult`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ module: MODULE, question, keys }),
+        body: JSON.stringify({ module: MODULE, question: submittedQuestion, keys }),
       });
-      const d = await r.json().catch(() => ({}));
-      if (r.ok && d.reponse) {
+      const d = await r.json().catch(() => null);
+      if (r.ok && typeof d?.reponse === "string" && d.reponse.trim()) {
         setAnswer(d.reponse);
+        setAnswerQuestion(submittedQuestion);
         refreshHistory();
         speakAsCharacter(CONF.done, { module: MODULE });
       } else {
-        setAnswer(typeof d.detail === "string" ? d.detail : "Consultation impossible pour le moment.");
+        setConsultError(typeof d?.detail === "string" ? d.detail : "Consultation impossible pour le moment.");
       }
-    } catch (e) { setAnswer("Consultation impossible — backend injoignable."); }
+    } catch (e) { setConsultError("Consultation impossible — backend injoignable."); }
     setBusy(false);
   };
 
@@ -131,7 +142,7 @@ export default function PrometheePanel({ onClose }) {
 
   const openMail = (q, a, dateStr) => {
     if (!smtpConf()) {
-      setNotice("Serveur SMTP non configuré — renseignez-le dans THÉMIS (onglet Réglages) pour envoyer des emails.");
+      setNotice("Serveur SMTP indisponible pour Prométhée. Vérifiez la configuration avant d’envoyer un e-mail.");
       return;
     }
     setNotice("");
@@ -162,8 +173,13 @@ export default function PrometheePanel({ onClose }) {
   };
 
   const removeEntry = async (hid) => {
-    await fetch(`${API}/mythos/consult/history/${hid}`, { method: "DELETE" }).catch(() => {});
-    refreshHistory();
+    try {
+      const response = await fetch(`${API}/mythos/consult/history/${hid}`, { method: "DELETE" });
+      if (!response.ok) throw new Error("Suppression impossible");
+      refreshHistory();
+    } catch (e) {
+      setNotice("Impossible de supprimer cette consultation. Réessayez.");
+    }
   };
 
   const fmtDate = (iso) => {
@@ -171,7 +187,7 @@ export default function PrometheePanel({ onClose }) {
   };
 
   return (
-    <div className="prime-screen" data-testid="promethee-panel">
+    <div className="prime-screen promethee-screen" data-testid="promethee-panel">
       <MythosBackdrop module={MODULE} state={busy ? "busy" : "idle"} />
       <header className="zeus-head">
         <div className="oracle-title font-divine" data-module-name="PROMÉTHÉE"><Flame size={20} /> PROMÉTHÉE <span className="module-function">— GESTION DE PROJET</span></div>
@@ -194,7 +210,16 @@ export default function PrometheePanel({ onClose }) {
         </div>
         <section className="prime-card consult-card">
           <p className="consult-intro">« {CONF.intro} »</p>
+          <div className="promethee-start">
+            <h2>Construisez votre plan de projet</h2>
+            <p>Décrivez votre idée : Prométhée proposera des jalons, des risques et des actions à vérifier. Aucune tâche n’est créée automatiquement.</p>
+            <div className="promethee-hints" aria-label="Éléments utiles à préciser">
+              <span>Objectif</span><span>Délai</span><span>Contraintes</span><span>Équipe</span>
+            </div>
+          </div>
+          <label className="promethee-label" htmlFor="promethee-question">Votre projet</label>
           <textarea
+            id="promethee-question"
             className="mg-consult-input"
             rows={5}
             placeholder={CONF.placeholder}
@@ -208,15 +233,17 @@ export default function PrometheePanel({ onClose }) {
             onClick={consult}
             data-testid="promethee-consult-btn"
           >
-            {busy ? <><Loader2 size={13} className="spin" /> ANALYSE EN COURS…</> : <>{CONF.action} <ArrowRight size={13} /></>}
+            {busy ? <><Loader2 size={13} className="spin" /> ANALYSE EN COURS…</> : <>PRÉPARER MON PLAN <ArrowRight size={13} /></>}
           </button>
+          {consultError && <p className="promethee-error" role="alert" data-testid="promethee-consult-error">{consultError}</p>}
+          {answer && <p className="promethee-result-label" data-testid="promethee-result-question">Plan pour : {answerQuestion}</p>}
           {answer && <pre className="mg-consult-answer consult-answer" data-testid="promethee-consult-answer">{answer}</pre>}
           {answer && (
             <div className="consult-actions">
-              <button className="mg-open consult-go" onClick={() => exportPdf(question, answer)} disabled={pdfBusy} data-testid="promethee-export-pdf-btn">
+              <button className="mg-open consult-go" onClick={() => exportPdf(answerQuestion, answer)} disabled={pdfBusy} data-testid="promethee-export-pdf-btn">
                 {pdfBusy ? <Loader2 size={13} className="spin" /> : <FileDown size={13} />} EXPORT PDF
               </button>
-              <button className="mg-open consult-go" onClick={() => openMail(question, answer)} data-testid="promethee-email-btn">
+              <button className="mg-open consult-go" onClick={() => openMail(answerQuestion, answer)} data-testid="promethee-email-btn">
                 <Mail size={13} /> ENVOYER PAR EMAIL
               </button>
             </div>
@@ -249,12 +276,17 @@ export default function PrometheePanel({ onClose }) {
           )}
 
           <div className="consult-history" data-testid="promethee-history">
-            <div className="consult-history-head"><History size={12} /> HISTORIQUE CLOUD — {CONF.name.toUpperCase()}</div>
-            {history.length === 0 && <span className="consult-hempty">Aucune consultation enregistrée pour le moment.</span>}
-            {history.map((h) => (
+            <div className="consult-history-head"><History size={12} /> HISTORIQUE — {CONF.name.toUpperCase()}</div>
+            {historyState === "loading" && <span className="consult-hempty">Chargement de l’historique…</span>}
+            {historyState === "error" && <div className="promethee-history-error" role="status">
+              <span>Impossible de charger l’historique.</span>
+              <button type="button" className="cal-act" onClick={refreshHistory}>Réessayer</button>
+            </div>}
+            {historyState === "ready" && history.length === 0 && <span className="consult-hempty">Aucune consultation enregistrée pour le moment.</span>}
+            {historyState === "ready" && history.map((h) => (
               <div key={h.id} className="consult-hrow" data-testid="promethee-history-row">
                 <span className="consult-hdate">{fmtDate(h.date)}</span>
-                <span className="consult-hq" onClick={() => { setQuestion(h.q); setAnswer(h.a); }} data-testid="promethee-history-load">{h.q}</span>
+                <button type="button" className="consult-hq" onClick={() => { setQuestion(h.q); setAnswer(h.a); setAnswerQuestion(h.q); setConsultError(""); }} data-testid="promethee-history-load">{h.q}</button>
                 <button className="consult-hdel" title="Exporter cette consultation en PDF" onClick={() => exportPdf(h.q, h.a, fmtDate(h.date))} data-testid="promethee-history-pdf">
                   <FileDown size={12} />
                 </button>

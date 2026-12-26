@@ -17,6 +17,7 @@
 }
 .tri-live-chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #6fe0b6; box-shadow: 0 0 8px #6fe0b6; animation: triLive 1.8s ease-in-out infinite; }
 .tri-notice { margin: 12px 16px; padding: 10px 12px; border-left: 3px solid #d8b875; color: #ffe6a3; background: #182332; overflow-wrap: anywhere; }
+.tri-notice p { margin: 3px 0; }
 .tri-section { margin: 14px 16px 2px; color: #8aa5b6; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }
 
 .tri-brains { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 10px 16px 4px; }

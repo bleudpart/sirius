@@ -201,6 +201,10 @@ html[data-sirius-visual-theme="classic"] .sirius-module-window .th-tab {
   padding: 10px 14px;
   font-size: 14px;
 }
+html[data-sirius-visual-theme="classic"] .sirius-module-window.themis-screen .th-tab {
+  font-family: var(--workspace-font, sans-serif);
+  letter-spacing: normal;
+}
 html[data-sirius-visual-theme="classic"] .sirius-module-window .th-body {
   padding: 20px 24px 32px;
 }

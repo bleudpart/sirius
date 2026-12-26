@@ -879,7 +879,10 @@ Les portraits des modules de travail deviennent des vignettes sur PC et sont
 masqués sur téléphone pour laisser la place aux contenus. Les champs partagent
 un fond sombre lisible et les sélecteurs de date respectent ce contraste.
 Les rubriques THÉMIS défilent horizontalement sur mobile, avec l'onglet actif
-ramené dans la zone visible. THÉMIS dispose de tableaux avec en-têtes explicites,
+ramené dans la zone visible. Le tableau de bord propose des accès directs à la
+préparation d'un devis ou d'une facture, à l'ajout d'un client et aux stocks ;
+ces accès ouvrent les formulaires existants sans enregistrer de données.
+Chaque rubrique précise son rôle. THÉMIS dispose de tableaux avec en-têtes explicites,
 libellés sur les petites cartes mobiles et boutons de stock nommés. Ces changements
 de disposition n'autorisent aucune nouvelle action automatique : les confirmations
 de suppression et la vérification du courriel avant envoi restent inchangées.
@@ -2167,6 +2170,10 @@ sans animation simulée ;
 l'audit financier y montre santé, alertes acquittables, trésorerie glissante et
 synthèses traçables. Voir [Tri-Cortex](docs/tri-cortex.md) et
 [la répartition financière](backend/FINANCE.md#cerveau-analytique-dans-zeus-cortex).
+Les statistiques et l'historique du tableau de bord sont actualisés séparément :
+une source indisponible ne remplace pas ses mesures par des zéros et ses dernières
+valeurs ne sont plus affichées. L'état de connexion Sentinel est distinct ; son
+bouton « Reconnecter » relance la connexion sans modifier les données.
 
 L'onglet **Finance d’entreprise** de NUMMARIUS s'ouvre dans la même fenêtre et
 avec les mêmes cartes bleu nuit/doré que les autres espaces financiers :
@@ -2532,6 +2539,7 @@ données locales et secrets sont exclus du scan.
 - **HACCP** — hygiène & sécurité alimentaire (formulaires 2026), avec onglet **DUERP** distinct pour les risques professionnels : unités de travail, dangers, personnes exposées, cotation indicative gravité × probabilité, mesures existantes et plan d'actions (responsable, échéance, avancement déclaré). Chaque enregistrement crée une version conservée, consultable et imprimable seule en A4 paysage (ou PDF via la boîte d'impression), avec identification de l'établissement et zone de signature. Une session authentifiée est requise ; les comptes entreprise utilisent le périmètre et la permission HACCP de leur entreprise. Les modifications doivent être enregistrées avant impression ou changement d'onglet. La grille n'est pas réglementaire, un document sans risques reste à compléter et aucune conformité n'est certifiée. Adapter et valider le document avec les personnes concernées ; conserver les sauvegardes et organiser les mises à jour, l'accès et l'archivage selon les obligations applicables (l'application ne garantit pas un archivage légal de longue durée). Les versions privées entrent dans l'export du compte ; leur suppression passe par la revue des pièces métier, pas un effacement automatique de l'historique partagé de l'entreprise.
 - **THÉMIS#** — devis, factures, paiements, pièces fournisseurs, journal comptable, synthèse TVA, rapprochement bancaire et bilan prévisionnel
   - Les questions de gestion dans le chat (écrit ou vocal) utilisent un résumé des données THÉMIS du compte : factures non payées et solde restant, devis en cours, encaissements, clients et stocks bas. Les questions de suivi relisent les données à jour. Un compte vide ou une lecture indisponible sont signalés explicitement ; aucune relance par mail n'est envoyée par le chat.
+- **PROMÉTHÉE#** — préparation d'un plan de projet à partir d'une description ; les propositions restent à vérifier et ne créent pas de tâches. Le PDF et l'e-mail utilisent la question associée au résultat, même si la saisie est modifiée ensuite. Une erreur de consultation ou de chargement de l'historique est signalée distinctement.
 - **ΣIRIUS DISPLAY** — l'historique des réponses est repéré par la question posée. Chaque nouvel échange garde sa propre entrée, même si l'affichage progressif du précédent n'est pas terminé ; une récupération HTTP après interruption du flux reste dans la même entrée.
 - **ARGUS#** — surveillance & réparation système
 - **LOCUS#** — géolocalisation & itinéraires

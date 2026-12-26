@@ -1,7 +1,7 @@
 // © 2026 Daniel Partel – ΣIRIUS Assistant. Tous droits réservés. Toute reproduction, modification, distribution ou utilisation non autorisée est strictement interdite. Logiciel protégé par le droit d'auteur (Code de la propriété intellectuelle – France).
 // Tableau de bord ZEUS CORTEX : chaque valeur provient d'une mesure réelle
 // (tables events / facts / service_log et relevé psutil). Aucun signal n'est simulé.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { X, Send } from "lucide-react";
 import { BACKEND_BASE_URL } from "./lib/api";
 import ZeusAnalyticalBrain from "./ZeusAnalyticalBrain";
@@ -13,6 +13,8 @@ const PALETTE = ["#7fb2d4", "#6fae9f", "#c2925a", "#8d8fc4", "#b0728a"];
 const DAYS_FR = ["DIM", "LUN", "MAR", "MER", "JEU", "VEN", "SAM"];
 
 const nf = (n) => Number(n || 0).toLocaleString("fr-FR");
+const isMetric = (value) => typeof value === "number" && Number.isFinite(value);
+const metric = (value, suffix = "") => isMetric(value) ? `${nf(value)}${suffix}` : "—";
 const hhmm = (iso) => {
   try { return new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }); }
   catch (e) { return "--:--"; }
@@ -22,32 +24,12 @@ const shortDate = (iso) => {
   catch (e) { return ""; }
 };
 
-function useCountUp(target, decimals = 0) {
-  const [shown, setShown] = useState(0);
-  const fromRef = useRef(0);
-  useEffect(() => {
-    const from = fromRef.current;
-    const to = Number(target) || 0;
-    const t0 = performance.now();
-    let raf;
-    const step = (now) => {
-      const p = Math.min(1, (now - t0) / 900);
-      setShown(from + (to - from) * (1 - Math.pow(1 - p, 3)));
-      if (p < 1) raf = requestAnimationFrame(step);
-      else fromRef.current = to;
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [target]);
-  return shown.toLocaleString("fr-FR", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-}
-
 function Kpi({ label, value, hint, suffix = "", delay = 0 }) {
-  const shown = useCountUp(value);
+  const available = isMetric(value);
   return (
     <div className="zcx-kpi" style={{ animationDelay: `${delay}ms` }}>
       <span>{label}</span>
-      <b>{shown}{suffix}</b>
+      <b aria-label={available ? undefined : "Mesure indisponible"}>{metric(value, suffix)}</b>
       {hint ? <i>{hint}</i> : null}
     </div>
   );
@@ -187,23 +169,21 @@ function Rings({ cpu, ram, disk }) {
         return (
           <g key={d.lab}>
             <circle cx={cx} cy={cy} r={d.r} fill="none" stroke="rgba(255,255,255,.055)" strokeWidth="11" />
-            <circle cx={cx} cy={cy} r={d.r} fill="none" stroke={d.c} strokeWidth="11"
-                    strokeDasharray={`${C * Math.min(1, (d.v || 0) / 100)} ${C}`}
+            {isMetric(d.v) && <circle cx={cx} cy={cy} r={d.r} fill="none" stroke={d.c} strokeWidth="11"
+                    strokeDasharray={`${C * Math.min(1, Math.max(0, d.v) / 100)} ${C}`}
                     transform={`rotate(-90 ${cx} ${cy})`}
                     style={{ transition: "stroke-dasharray 1.1s cubic-bezier(.22,.8,.3,1)" }}>
-              <title>{`${d.lab} — ${Math.round(d.v || 0)} %`}</title>
-            </circle>
+              <title>{`${d.lab} — ${Math.round(d.v)} %`}</title>
+            </circle>}
           </g>
         );
       })}
-      <text x={cx} y={cy + 2} fill="#ffe6a3" fontSize="25" textAnchor="middle" fontWeight="600">
-        {Math.round(((cpu || 0) + (ram || 0) + (disk || 0)) / 3)} %
-      </text>
-      <text x={cx} y={cy + 17} fill="#54707f" fontSize="9" textAnchor="middle" letterSpacing="1.4">CHARGE MOYENNE</text>
+      <text x={cx} y={cy + 2} fill="#ffe6a3" fontSize="12" textAnchor="middle" fontWeight="600">RESSOURCES</text>
+      <text x={cx} y={cy + 17} fill="#9ab2c0" fontSize="9" textAnchor="middle">relevés distincts</text>
       {data.map((d, i) => (
         <g key={d.lab}>
           <rect x={8 + i * 86} y={192} width="9" height="9" fill={d.c} />
-          <text x={21 + i * 86} y={200} fill="#7b97ac" fontSize="9">{`${d.lab} ${Math.round(d.v || 0)}%`}</text>
+          <text x={21 + i * 86} y={200} fill="#9ab2c0" fontSize="9">{`${d.lab} ${isMetric(d.v) ? `${Math.round(d.v)}%` : "—"}`}</text>
         </g>
       ))}
     </svg>
@@ -246,37 +226,44 @@ export default function ZeusCortex({ onClose, onAsk, answer }) {
   const [q, setQ] = useState("");
   const [stats, setStats] = useState(null);
   const [board, setBoard] = useState(null);
-  const [error, setError] = useState("");
-  const [tick, setTick] = useState(8);
+  const [status, setStatus] = useState({ loading: true, statsError: false, boardError: false });
 
   useEffect(() => {
     let alive = true;
+    let timer;
+    let requestTimeout;
+    let controller;
     const load = async () => {
+      controller = new AbortController();
+      requestTimeout = setTimeout(() => controller.abort(), 7500);
+      const read = async (path) => {
+        const response = await fetch(`${API}/api/cortex/${path}`, { credentials: "include", signal: controller.signal });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Réponse de télémétrie invalide");
+        return data;
+      };
       try {
-        const [s, b] = await Promise.all([
-          fetch(`${API}/api/cortex/stats`, { credentials: "include" }).then((r) => r.json()),
-          fetch(`${API}/api/cortex/dashboard?days=30`, { credentials: "include" }).then((r) => r.json()),
-        ]);
+        const [s, b] = await Promise.allSettled([read("stats"), read("dashboard?days=30")]);
         if (!alive) return;
-        setStats(s); setBoard(b); setError("");
-      } catch (e) {
-        if (alive) setError("Télémétrie indisponible — le noyau ne répond pas.");
+        setStats(s.status === "fulfilled" ? s.value : null);
+        setBoard(b.status === "fulfilled" ? b.value : null);
+        setStatus({ loading: false, statsError: s.status === "rejected", boardError: b.status === "rejected" });
+      } finally {
+        clearTimeout(requestTimeout);
+        if (alive) timer = setTimeout(load, 8000);
       }
     };
     load();
-    const id = setInterval(load, 8000);
-    return () => { alive = false; clearInterval(id); };
+    return () => { alive = false; controller?.abort(); clearTimeout(timer); clearTimeout(requestTimeout); };
   }, []);
 
-  useEffect(() => {
-    const id = setInterval(() => setTick((t) => (t > 1 ? t - 1 : 8)), 1000);
-    return () => clearInterval(id);
-  }, []);
-
-  const intents = useMemo(() => (stats?.intents || []).filter((i) => i.count > 0).slice(0, 8), [stats]);
+  const intents = useMemo(() => (Array.isArray(stats?.intents) ? stats.intents : []).filter((i) => i.count > 0).slice(0, 8), [stats]);
   const maxIntent = intents[0]?.count || 1;
   const totals = stats?.totaux || {};
   const peak = board?.peak || {};
+  const unavailable = status.loading ? "Chargement des mesures…" : "Mesure indisponible.";
+  const hasProfile = ["langage", "logique", "vision", "intuition"].every((key) => isMetric(stats?.sous_systemes?.[key]));
 
   const ask = (e) => {
     e.preventDefault();
@@ -296,22 +283,28 @@ export default function ZeusCortex({ onClose, onAsk, answer }) {
         </div>
         <div className="zcx-spacer" />
         <div className="zcx-metrics">
-          <div className="zcx-hm"><span>COMMANDES DU JOUR</span><b data-testid="zeus-cog">{nf(stats?.totaux?.aujourdhui)}</b></div>
-          <div className="zcx-hm"><span>ACCÈS BASE</span><b data-testid="zeus-speed">{stats?.traitement_ms ?? 0} ms</b></div>
-          <div className="zcx-hm"><span>DISPONIBILITÉ</span><b>{stats?.uptime_h ?? 0} h</b></div>
+          <div className="zcx-hm"><span>COMMANDES DU JOUR</span><b data-testid="zeus-cog">{metric(stats?.totaux?.aujourdhui)}</b></div>
+          <div className="zcx-hm"><span>ACCÈS BASE</span><b data-testid="zeus-speed">{metric(stats?.traitement_ms, " ms")}</b></div>
+          <div className="zcx-hm"><span>SYSTÈME EN MARCHE</span><b>{metric(stats?.uptime_h, " h")}</b></div>
         </div>
-        <div className="zcx-live"><span className="zcx-dot" />{tick} s</div>
+        <div className="zcx-live">Actualisation environ toutes les 8 s</div>
         <button className="setup-close zeus-close" onClick={onClose} data-testid="zeus-close-btn"><X size={18} /></button>
       </header>
 
-      {error ? <div className="zcx-empty" style={{ margin: 16 }} data-testid="zeus-error">{error}</div> : null}
+      {(status.statsError || status.boardError) && (
+        <div className="zcx-telemetry-notice" role="status" data-testid="zeus-error">
+          {status.statsError && <p>Statistiques et ressources indisponibles. Les dernières valeurs ne sont pas affichées.</p>}
+          {status.boardError && <p>Historique et journal indisponibles. Les dernières valeurs ne sont pas affichées.</p>}
+          <p>Nouvelle tentative automatique dans quelques secondes. L’état de Sentinel est indiqué séparément.</p>
+        </div>
+      )}
 
       <div className="zcx-kpis" data-testid="zeus-totals">
-        <Kpi label="COMMANDES" value={totals.commandes} hint={`${nf(totals.aujourdhui)} aujourd'hui`} delay={60} />
+        <Kpi label="COMMANDES" value={totals.commandes} hint={isMetric(totals.aujourdhui) ? `${nf(totals.aujourdhui)} aujourd'hui` : undefined} delay={60} />
         <Kpi label="SOUVENIRS" value={totals.souvenirs} delay={115} />
         <Kpi label="CONVERSATIONS" value={totals.conversations} delay={170} />
         <Kpi label="CONSULTATIONS" value={totals.consultations} delay={225} />
-        <Kpi label="PIC HORAIRE" value={peak.hour ?? 0} suffix=" h" hint={`${nf(peak.count)} commandes`} delay={280} />
+        <Kpi label="PIC HORAIRE" value={peak.hour} suffix=" h" hint={isMetric(peak.count) ? `${nf(peak.count)} commandes` : undefined} delay={280} />
         <Kpi label="MÉMOIRE SYSTÈME" value={stats?.ram} suffix=" %" delay={335} />
       </div>
 
@@ -322,12 +315,12 @@ export default function ZeusCortex({ onClose, onAsk, answer }) {
         <div className="zcx-cell" style={{ animationDelay: "200ms" }}>
           <h2>ACTIVITÉ — 30 JOURS</h2>
           <p className="zcx-h2sub">Commandes exécutées · moyenne mobile 7 jours en surimpression</p>
-          <Timeline points={board?.timeline || []} range={board?.range} />
+          {Array.isArray(board?.timeline) ? <Timeline points={board.timeline} range={board.range} /> : <div className="zcx-empty">{unavailable}</div>}
         </div>
         <div className="zcx-cell alt" style={{ animationDelay: "280ms" }}>
           <h2>PROFIL COGNITIF</h2>
           <p className="zcx-h2sub">Part des intentions par faculté</p>
-          <Radar subs={stats?.sous_systemes} />
+          {hasProfile ? <Radar subs={stats.sous_systemes} /> : <div className="zcx-empty">{unavailable}</div>}
         </div>
       </div>
 
@@ -335,7 +328,7 @@ export default function ZeusCortex({ onClose, onAsk, answer }) {
         <div className="zcx-cell" style={{ animationDelay: "360ms" }}>
           <h2>DENSITÉ HORAIRE</h2>
           <p className="zcx-h2sub">Chaque cellule = commandes traitées sur une heure · survolez pour le détail</p>
-          <Heatmap grid={board?.heatmap || []} />
+          {Array.isArray(board?.heatmap) ? <Heatmap grid={board.heatmap} /> : <div className="zcx-empty">{unavailable}</div>}
         </div>
       </div>
 
@@ -351,19 +344,19 @@ export default function ZeusCortex({ onClose, onAsk, answer }) {
               </div>
               <b>{nf(it.count)}</b>
             </div>
-          )) : <div className="zcx-empty">Aucune intention enregistrée.</div>}
+          )) : <div className="zcx-empty">{Array.isArray(stats?.intents) ? "Aucune intention enregistrée." : unavailable}</div>}
         </div>
 
         <div className="zcx-cell alt" style={{ animationDelay: "520ms" }}>
           <h2>RESSOURCES</h2>
           <p className="zcx-h2sub">Relevé psutil · instantané</p>
-          <Rings cpu={stats?.cpu ?? 0} ram={stats?.ram ?? 0} disk={stats?.disque ?? 0} />
+          {stats ? <Rings cpu={stats.cpu} ram={stats.ram} disk={stats.disque} /> : <div className="zcx-empty">{unavailable}</div>}
         </div>
 
         <div className="zcx-cell" style={{ animationDelay: "600ms" }}>
           <h2>CROISSANCE DE LA MÉMOIRE</h2>
           <p className="zcx-h2sub">Souvenirs cumulés sur 30 jours</p>
-          <MemoryCurve points={board?.memory || []} />
+          {Array.isArray(board?.memory) ? <MemoryCurve points={board.memory} /> : <div className="zcx-empty">{unavailable}</div>}
         </div>
       </div>
 
@@ -372,14 +365,14 @@ export default function ZeusCortex({ onClose, onAsk, answer }) {
           <h2>JOURNAL DES ÉVÉNEMENTS</h2>
           <p className="zcx-h2sub">12 dernières commandes enregistrées</p>
           <div className="zcx-log" data-testid="zeus-journal">
-            {(board?.journal || []).map((row, i) => (
+            {(Array.isArray(board?.journal) ? board.journal : []).map((row, i) => (
               <div className="zcx-logline" key={`${row.at}-${i}`} style={{ animationDelay: `${700 + i * 70}ms` }}>
                 <time>{hhmm(row.at)}</time>
                 <span className="zcx-tag" style={{ background: PALETTE[i % PALETTE.length] }} />
                 <p><em>{row.intent}</em> — {row.text}</p>
               </div>
             ))}
-            {!board?.journal?.length ? <div className="zcx-empty">Journal vide.</div> : null}
+            {(!Array.isArray(board?.journal) || !board.journal.length) && <div className="zcx-empty">{Array.isArray(board?.journal) ? "Journal vide." : unavailable}</div>}
           </div>
         </div>
 
@@ -387,7 +380,7 @@ export default function ZeusCortex({ onClose, onAsk, answer }) {
           <h2>SERVICES</h2>
           <p className="zcx-h2sub">Taux de succès relevé dans le journal de service</p>
           <div data-testid="zeus-services">
-            {(board?.services || []).map((s) => (
+            {(Array.isArray(board?.services) ? board.services : []).map((s) => (
               <div className="zcx-prov" key={s.service}>
                 <span className="st" style={{ background: s.ok_rate >= 95 ? "#6fae9f" : s.ok_rate >= 60 ? "#c2925a" : "#b0728a" }} />
                 <span className="nm">{s.service}</span>
@@ -395,26 +388,26 @@ export default function ZeusCortex({ onClose, onAsk, answer }) {
                 <span className="val" style={{ width: 56, textAlign: "right" }}>{s.ok_rate} %</span>
               </div>
             ))}
-            {!board?.services?.length ? <div className="zcx-empty">Aucun service journalisé.</div> : null}
+            {(!Array.isArray(board?.services) || !board.services.length) && <div className="zcx-empty">{Array.isArray(board?.services) ? "Aucun service journalisé." : unavailable}</div>}
           </div>
 
           <h2 style={{ marginTop: 18 }}>ENCHAÎNEMENTS</h2>
           <p className="zcx-h2sub">Transitions les plus fréquentes entre intentions</p>
-          {(board?.flows || []).map((f) => (
+          {(Array.isArray(board?.flows) ? board.flows : []).map((f) => (
             <div className="zcx-prov" key={`${f.from}->${f.to}`}>
               <span className="nm">{f.from} → {f.to}</span>
               <span className="val">{f.count}</span>
             </div>
           ))}
-          {!board?.flows?.length ? <div className="zcx-empty">Pas encore d'enchaînement observé.</div> : null}
+          {(!Array.isArray(board?.flows) || !board.flows.length) && <div className="zcx-empty">{Array.isArray(board?.flows) ? "Pas encore d'enchaînement observé." : unavailable}</div>}
         </div>
       </div>
 
       <div className="zcx-foot">
         <div>Dernière mesure <b>{board?.generated_at ? hhmm(board.generated_at) : "—"}</b></div>
         <div>Sources <b>events · facts · service_log · psutil · registre financier · brain_*</b></div>
-        <div>Fenêtre <b>{board?.days ?? 30} jours</b></div>
-        <div>Échantillons <b>{nf(totals.commandes)}</b></div>
+        <div>Fenêtre <b>{metric(board?.days, " jours")}</b></div>
+        <div>Échantillons <b>{metric(totals.commandes)}</b></div>
       </div>
 
       {/* Réponse + saisie */}

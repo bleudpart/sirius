@@ -55,9 +55,11 @@
 .zcx-hm b { font: 600 15px "Rajdhani"; color: #ffe6a3; }
 .zcx-metrics { display: flex; gap: 22px; align-items: center; z-index: 2; }
 .zcx-live { display: flex; align-items: center; gap: 7px; font-size: 10.5px; color: var(--zcx-dim); letter-spacing: 0.12em; z-index: 2; }
-.zcx-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--zcx-c2); animation: zcxPulse 2.4s ease-in-out infinite; }
-@keyframes zcxPulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; box-shadow: 0 0 9px var(--zcx-c2); } }
-
+.zcx-telemetry-notice {
+  margin: 14px 18px; padding: 10px 14px; border-left: 3px solid #d8b875;
+  background: #10191e; color: #f0dfb9; font-size: 14px; line-height: 1.5;
+}
+.zcx-telemetry-notice p { margin: 3px 0; }
 .zcx-kpis { display: grid; grid-template-columns: repeat(6, 1fr); border-bottom: 1px solid var(--zcx-line); }
 .zcx-kpi {
   padding: 12px 16px; border-right: 1px solid var(--zcx-line2);
@@ -133,7 +135,7 @@
 
 .zcx-empty {
   display: flex; align-items: center; justify-content: center; min-height: 120px;
-  color: var(--zcx-dim2); font-size: 12.5px; text-align: center; padding: 12px;
+  color: #b4c6cf; font-size: 12.5px; text-align: center; padding: 12px;
   border: 1px dashed rgba(255, 255, 255, 0.09);
 }
 

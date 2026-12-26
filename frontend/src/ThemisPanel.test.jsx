@@ -39,6 +39,43 @@ afterEach(async () => {
   global.fetch = originalFetch;
 });
 
+test("les points de départ ouvrent les formulaires sans enregistrer et préservent la saisie", async () => {
+  await act(async () => root.render(<ThemisPanel onClose={jest.fn()} />));
+  for (const id of ["dash", "docs", "orders", "clients", "pay", "compta", "pieces", "stock", "templates", "byok"]) {
+    expect(testId(`themis-tab-${id}`)).not.toBeNull();
+  }
+  await act(async () => testId("themis-start-invoice").click());
+  expect(testId("themis-doc-kind").value).toBe("facture");
+  expect(testId("themis-tab-docs").getAttribute("aria-current")).toBe("page");
+  expect(document.activeElement).toBe(testId("themis-doc-kind"));
+  const line = testId("themis-line-label-0");
+  const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+  await act(async () => { setValue.call(line, "Prestation"); line.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => testId("themis-tab-dash").click());
+  await act(async () => testId("themis-start-quote").click());
+  expect(testId("themis-doc-kind").value).toBe("devis");
+  expect(testId("themis-line-label-0").value).toBe("Prestation");
+  await act(async () => testId("themis-tab-dash").click());
+  await act(async () => testId("themis-start-client").click());
+  expect(document.activeElement).toBe(testId("themis-client-name"));
+  await act(async () => testId("themis-tab-dash").click());
+  await act(async () => testId("themis-start-stock").click());
+  expect(document.activeElement).toBe(testId("themis-item-name"));
+  expect(global.fetch.mock.calls.every(([, options]) => !options?.method || options.method === "GET")).toBe(true);
+});
+
+test("les accès aux formulaires restent disponibles si le tableau de bord ne charge pas", async () => {
+  const fetchData = global.fetch;
+  global.fetch = jest.fn((url, options) => String(url).endsWith("/stats")
+    ? Promise.resolve({ ok: false })
+    : fetchData(url, options));
+  await act(async () => root.render(<ThemisPanel onClose={jest.fn()} />));
+  expect(testId("themis-error").textContent).toContain("Impossible de joindre");
+  await act(async () => testId("themis-start-client").click());
+  expect(testId("themis-client-name")).not.toBeNull();
+  expect(global.fetch.mock.calls.every(([, options]) => !options?.method || options.method === "GET")).toBe(true);
+});
+
 test("invoice table exposes meaningful columns and keeps the original email preparation", async () => {
   await act(async () => root.render(<ThemisPanel onClose={jest.fn()} />));
   await act(async () => testId("themis-tab-docs").click());

@@ -18,16 +18,16 @@ const frToIso = (s) => {
 };
 
 const TABS = [
-  ["dash", "TABLEAU DE BORD", LayoutDashboard],
-  ["docs", "DEVIS & FACTURES", FileText],
-  ["orders", "COMMANDES", Package],
-  ["clients", "CLIENTS", Users],
-  ["pay", "PAIEMENTS & COMPTA", Coins],
-  ["compta", "BILAN & COMPTABILITÉ", Calculator],
-  ["pieces", "PIÈCES & PDF", Archive],
-  ["stock", "STOCKS", Boxes],
-  ["templates", "MODÈLES", LayoutTemplate],
-  ["byok", "CLÉS API", KeyRound],
+  ["dash", "Tableau de bord", LayoutDashboard, "Retrouvez vos chiffres et choisissez une action pour commencer."],
+  ["docs", "Devis & factures", FileText, "Préparez vos documents et consultez leur suivi."],
+  ["orders", "Commandes", Package, "Enregistrez et suivez les commandes de vos clients."],
+  ["clients", "Clients", Users, "Ajoutez et retrouvez les coordonnées de vos clients."],
+  ["pay", "Paiements & relances", Coins, "Enregistrez les règlements et préparez les relances."],
+  ["compta", "Bilan & comptabilité", Calculator, "Consultez le journal, la TVA, les opérations bancaires et les prévisions."],
+  ["pieces", "Pièces & PDF", Archive, "Archivez et suivez les pièces fournisseurs."],
+  ["stock", "Stocks", Boxes, "Gérez vos articles et leurs mouvements de stock."],
+  ["templates", "Modèles", LayoutTemplate, "Découvrez les modèles disponibles pour vos documents."],
+  ["byok", "Clés API", KeyRound, "Configurez vos clés et les paramètres d’envoi par e-mail."],
 ];
 
 function MonthlyChart({ data }) {
@@ -97,6 +97,8 @@ export default function ThemisPanel({ onClose, initialSource }) {
   }, []);
   const [tab, setTab] = useState("dash");
   const tabBar = useRef(null);
+  const formRef = useRef(null);
+  const [focusForm, setFocusForm] = useState(null);
   useEffect(() => {
     tabBar.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [tab]);
@@ -104,6 +106,12 @@ export default function ThemisPanel({ onClose, initialSource }) {
     if (initialSource?.kind === "stock") setTab("stock");
     else if (initialSource?.kind === "facture") setTab("docs");
   }, [initialSource]);
+  useEffect(() => {
+    if (!focusForm || tab !== focusForm || !formRef.current) return;
+    formRef.current.scrollIntoView?.({ block: "nearest" });
+    formRef.current.querySelector("input, select, button")?.focus({ preventScroll: true });
+    setFocusForm(null);
+  }, [tab, focusForm]);
   const [stats, setStats] = useState(null);
   const [bilan, setBilan] = useState(null);
   const [docs, setDocs] = useState([]);
@@ -333,6 +341,12 @@ export default function ThemisPanel({ onClose, initialSource }) {
   const lastMail = (d) => (d.emails || [])[(d.emails || []).length - 1];
   const emetteur = (() => { try { const p = JSON.parse(localStorage.getItem("sirius_profile")) || {}; return p.company || p.name || ""; } catch (e) { return ""; } })();
   const pdfUrl = (d) => `${API}/docs/${d.id}/pdf?emetteur=${encodeURIComponent(emetteur)}`;
+  const activeSection = TABS.find(([id]) => id === tab);
+  const openForm = (section, kind) => {
+    if (kind) setDocForm((form) => ({ ...form, kind }));
+    setFocusForm(section);
+    setTab(section);
+  };
 
   return (
     <div className="prime-screen themis-screen" data-testid="themis-panel">
@@ -349,6 +363,10 @@ export default function ThemisPanel({ onClose, initialSource }) {
       )}
       <div className="prime-sub th-sub">Vos documents, paiements et stocks dans un même espace.</div>
 
+      <div className="th-nav-intro">
+        <strong>Toutes les rubriques</strong>
+        <span>Faites défiler pour les parcourir sur petit écran.</span>
+      </div>
       <nav ref={tabBar} className="th-tabs" aria-label="Rubriques de gestion">
         {TABS.map(([id, label, Icon]) => (
           <button type="button" key={id} aria-current={tab === id ? "page" : undefined} className={`th-tab ${tab === id ? "active" : ""}`} onClick={() => setTab(id)} data-testid={`themis-tab-${id}`}>
@@ -365,6 +383,30 @@ export default function ThemisPanel({ onClose, initialSource }) {
       )}
 
       <div className="argus-body th-body">
+        <div className="th-section-intro">
+          <h2>{activeSection[1]}</h2>
+          <p>{activeSection[3]}</p>
+        </div>
+        {tab === "dash" && (
+          <section className="th-start" aria-labelledby="themis-start-title">
+            <h3 id="themis-start-title">Que souhaitez-vous faire ?</h3>
+            <p>Choisissez un point de départ. Vous pourrez vérifier les informations avant tout enregistrement.</p>
+            <div className="th-start-grid">
+              <button type="button" className="th-start-action" onClick={() => openForm("docs", "devis")} data-testid="themis-start-quote">
+                <FileText size={19} aria-hidden="true" /><span><b>Préparer un devis</b><small>Proposer une prestation ou une vente</small></span>
+              </button>
+              <button type="button" className="th-start-action" onClick={() => openForm("docs", "facture")} data-testid="themis-start-invoice">
+                <FileText size={19} aria-hidden="true" /><span><b>Préparer une facture</b><small>Renseigner un nouveau document</small></span>
+              </button>
+              <button type="button" className="th-start-action" onClick={() => openForm("clients")} data-testid="themis-start-client">
+                <Users size={19} aria-hidden="true" /><span><b>Ajouter un client</b><small>Enregistrer ses coordonnées</small></span>
+              </button>
+              <button type="button" className="th-start-action" onClick={() => openForm("stock")} data-testid="themis-start-stock">
+                <Boxes size={19} aria-hidden="true" /><span><b>Gérer les stocks</b><small>Consulter ou ajouter des articles</small></span>
+              </button>
+            </div>
+          </section>
+        )}
         {tab === "dash" && stats && (
           <>
             <div className="th-cards" data-testid="themis-stats">
@@ -402,6 +444,7 @@ export default function ThemisPanel({ onClose, initialSource }) {
               </>
             )}
             <div className="th-section-title">DERNIERS DOCUMENTS</div>
+            {stats.derniers_docs.length === 0 && <p className="th-note">Aucun document pour le moment. Préparez un devis ou une facture pour commencer.</p>}
             <table className="th-table"><tbody>
               {stats.derniers_docs.map((d) => (
                 <tr key={d.id}><td>{d.number}</td><td>{d.client_name || clientName(d.client_id)}</td><td>{EUR(d.total_ttc)}</td><td><span className={`th-badge s-${d.status}`}>{d.status}</span></td></tr>
@@ -412,7 +455,7 @@ export default function ThemisPanel({ onClose, initialSource }) {
 
         {tab === "docs" && (
           <div className="th-split">
-            <div className="th-form-card">
+            <div className="th-form-card" ref={formRef}>
               <div className="th-section-title">NOUVEAU DOCUMENT</div>
               <div className="th-row">
                 <select className="th-input" value={docForm.kind} onChange={(e) => setDocForm({ ...docForm, kind: e.target.value })} data-testid="themis-doc-kind">
@@ -506,7 +549,7 @@ export default function ThemisPanel({ onClose, initialSource }) {
 
         {tab === "clients" && (
           <div className="th-split">
-            <div className="th-form-card">
+            <div className="th-form-card" ref={formRef}>
               <div className="th-section-title">NOUVEAU CLIENT</div>
               {["name", "company", "email", "phone", "address"].map((k) => (
                 <input key={k} className="th-input" placeholder={{ name: "Nom *", company: "Société", email: "E-mail", phone: "Téléphone", address: "Adresse" }[k]} value={clientForm[k]} onChange={(e) => setClientForm({ ...clientForm, [k]: e.target.value })} data-testid={`themis-client-${k}`} />
@@ -654,7 +697,7 @@ export default function ThemisPanel({ onClose, initialSource }) {
 
         {tab === "stock" && (
           <div className="th-split">
-            <div className="th-form-card">
+            <div className="th-form-card" ref={formRef}>
               <div className="th-section-title">NOUVEL ARTICLE</div>
               <input className="th-input" placeholder="Nom *" value={itemForm.name} onChange={(e) => setItemForm({ ...itemForm, name: e.target.value })} data-testid="themis-item-name" />
               <div className="th-row">
