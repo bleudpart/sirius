@@ -77,6 +77,11 @@ pas les droits d'accès. Le compte créé peut être utilisé dans l'application
 
 ### Habillage Panthéon
 
+Le menu des modules s'ouvre sur le catalogue complet, avec des filtres par besoin,
+une recherche dans tous les modules disponibles et les catégories d'origine
+accessibles sous « Parcourir les catégories d'origine ». Les restrictions de
+plateforme, les actions des modules et la réduction de la fenêtre sont conservées.
+
 Le bouton Réglages du bandeau conserve son action et sa cible tactile de 44 px :
 icône à curseurs, fond bleu nuit et contour doré discret, sans halo au survol.
 Il reste sans texte visible à toutes les largeurs pour éviter un libellé coupé ;

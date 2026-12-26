@@ -90,8 +90,9 @@ test("module menu shows names first, keeps purpose as subtitle and runs the orig
     { id: "themis", label: "THÉMIS# — gestion d'entreprise", Icon, run, group: "PANTHÉON" },
   ]} />));
   const button = document.querySelector('[data-testid="modules-menu-item-dossiers"]');
-  expect(button.textContent).toBe("MNÉMOSYNEDossiers et archives");
-  expect(document.querySelector('[data-testid="modules-menu-item-themis"]').textContent).toBe("THÉMISgestion d'entreprise");
+  expect(button.querySelector(".module-discovery-name").textContent).toBe("MNÉMOSYNE");
+  expect(button.querySelector(".module-discovery-purpose").textContent).toBe("Dossiers et archives");
+  expect(document.querySelector('[data-testid="modules-menu-item-themis"] .module-discovery-purpose').textContent).toBe("gestion d'entreprise");
   await act(async () => button.click());
   expect(run).toHaveBeenCalledTimes(1);
   expect(onClose).toHaveBeenCalledTimes(1);
@@ -110,7 +111,7 @@ test("module wheel switches categories and searches every entry", async () => {
   ]} />));
   const item = (id) => document.querySelector(`[data-testid="modules-menu-item-${id}"]`);
   expect(item("spotify")).not.toBeNull();
-  expect(item("themis")).toBeNull();
+  expect(item("themis")).not.toBeNull();
   expect(document.querySelector('[data-testid="modules-menu-group-LABO"]')).not.toBeNull();
   await act(async () => document.querySelector('[data-testid="modules-menu-group-SYSTÈME"]').click());
   expect(item("reload")).not.toBeNull();

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 // Position conservée pendant la session pour retrouver la fenêtre là où on l'a laissée.
 const savedOffsets = new Map();
-const NO_DRAG = "button, input, textarea, select, a, label, [role='slider'], .modwheel-grid, .infowheel-content, .modwheel-dial";
+const NO_DRAG = "button, input, textarea, select, a, label, summary, [role='slider'], .modwheel-grid, .infowheel-content, .modwheel-dial, .module-discovery-scroll";
 const KEEP_VISIBLE = 90;
 
 // Fenêtres en roue (modules, centre d'information) : glisser-déposer à la souris et réduction.
