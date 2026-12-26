@@ -4888,6 +4888,24 @@ a.auth-submit { text-decoration: none; }
   height: min(58vh, 560px);
   transform: translateX(-50%);
 }
+.task-console-reopen {
+  position: fixed;
+  z-index: 1179;
+  top: max(72px, calc(env(safe-area-inset-top, 0px) + 60px));
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 12px;
+  color: #fff;
+  background: #071824;
+  border: 1px solid #9a814c;
+  border-radius: 22px;
+  font: 600 13px sans-serif;
+  cursor: pointer;
+}
+.task-console-reopen:focus-visible { outline: 2px solid #f0be50; outline-offset: 2px; }
 .task-console::before {
   content: "";
   position: absolute;

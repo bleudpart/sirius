@@ -897,6 +897,11 @@ automatique. Si son enregistrement échoue, l'envoi est signalé sans proposer d
 le répéter.
 Ce socle ne vaut pas certification de tous les parcours de tous les modules.
 
+La fenêtre ACTIVITÉ ΣIRIUS se masque après 30 secondes, même si une tâche
+continue. Une nouvelle tâche ou la fin d'une tâche la réaffiche ; les étapes
+intermédiaires ne prolongent pas sa présence. Le bouton « Activité » permet de
+la rouvrir sans interrompre ni retirer les tâches suivies.
+
 Les panneaux spécialisés ATLAS, KERAUNOS, ESPACE, PLANS, statut des clés et
 journal séparent leurs options métier des commandes de fenêtre. Les options
 restent accessibles sur une ligne qui se replie, au lieu de comprimer le titre.

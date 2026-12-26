@@ -54,6 +54,24 @@ test("window controls become round cyan buttons without changing their 44 px geo
   }
 });
 
+test("window action circles are smaller without affecting text buttons or focus visibility", () => {
+  const compact = rules.find((rule) => rule.selector.includes('[data-testid="sirius-display-close"]') && !rule.selector.includes(":hover"));
+  const hover = rules.find((rule) => rule.selector.includes('[data-testid="sirius-display-close"]') && rule.selector.includes(":hover"));
+  const focus = rules.find((rule) => rule.selector.includes('[data-testid="sirius-display-close"]') && rule.selector.endsWith(":focus-visible"));
+  for (const selector of [".sirius-window-close", ".holo-win-min", ".sirius-window-max", ".mobile-window-close", ".mobile-window-min", ".modwheel-close", ".modwheel-min", "sirius-display-minimize", "sirius-display-fullscreen"]) {
+    expect(compact.selector).toContain(selector);
+  }
+  expect(compact.selector).not.toContain("sirius-display-read");
+  expect(compact.selector).not.toContain("sirius-display-refresh");
+  expect(compact.selector).not.toContain(".sd-bar > button");
+  expect(value(compact, "background")).toContain("circle 16px at center");
+  expect(value(compact, "border-color")).toBe("transparent !important");
+  expect(value(hover, "background")).toContain("rgba(145, 230, 242, 0.56)");
+  expect(value(focus, "outline")).toBe("2px solid #91e6f2 !important");
+  expect(value(ruleWith(".sirius-window-close-proxy"), "font-size")).toBe("20px");
+  expect(value(rules.find((rule) => rule.selector.endsWith(") svg") && rule.selector.includes(".sirius-window-close")), "scale")).toBe("0.9");
+});
+
 test("Display chips become capsules while brand and alert colours stay local", () => {
   const chips = ruleWith(".sd-badge", ".sd-social-btn", ".sd-email-badge");
   expect(value(chips, "border-radius")).toBe("999px !important");

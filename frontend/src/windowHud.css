@@ -119,6 +119,46 @@ html[data-sirius-visual-theme="classic"][data-sirius-platform] .sirius-display .
   letter-spacing: 0.04em;
 }
 
+/* Cercle plus discret sans réduire les zones de clic des commandes de fenêtre. */
+html[data-sirius-visual-theme="classic"][data-sirius-platform] :is(
+  .sirius-window-header :is(.sirius-window-close, .holo-win-min, .sirius-window-max),
+  .mobile-window-controls :is(.mobile-window-close, .mobile-window-min),
+  .modwheel :is(.modwheel-close, .modwheel-min),
+  .sirius-display .sd-bar > :is([data-testid="sirius-display-close"], [data-testid="sirius-display-minimize"], [data-testid="sirius-display-fullscreen"])
+) {
+  border-color: transparent !important;
+  background: radial-gradient(circle 16px at center, var(--window-hud-control) 0 15px, rgba(145, 230, 242, 0.28) 15px 16px, transparent 16px) !important;
+  box-shadow: none !important;
+}
+html[data-sirius-visual-theme="classic"][data-sirius-platform] :is(
+  .sirius-window-header :is(.sirius-window-close, .holo-win-min, .sirius-window-max),
+  .mobile-window-controls :is(.mobile-window-close, .mobile-window-min),
+  .modwheel :is(.modwheel-close, .modwheel-min),
+  .sirius-display .sd-bar > :is([data-testid="sirius-display-close"], [data-testid="sirius-display-minimize"], [data-testid="sirius-display-fullscreen"])
+):is(:hover, :focus-visible) {
+  border-color: transparent !important;
+  background: radial-gradient(circle 16px at center, rgba(145, 230, 242, 0.16) 0 15px, rgba(145, 230, 242, 0.56) 15px 16px, transparent 16px) !important;
+  box-shadow: none !important;
+}
+html[data-sirius-visual-theme="classic"][data-sirius-platform] :is(
+  .sirius-window-header :is(.sirius-window-close, .holo-win-min, .sirius-window-max),
+  .mobile-window-controls :is(.mobile-window-close, .mobile-window-min),
+  .modwheel :is(.modwheel-close, .modwheel-min),
+  .sirius-display .sd-bar > :is([data-testid="sirius-display-close"], [data-testid="sirius-display-minimize"], [data-testid="sirius-display-fullscreen"])
+):focus-visible {
+  outline: 2px solid #91e6f2 !important;
+  outline-offset: -3px;
+}
+html[data-sirius-visual-theme="classic"][data-sirius-platform] .sirius-window-header .sirius-window-close-proxy {
+  font-size: 20px;
+}
+html[data-sirius-visual-theme="classic"][data-sirius-platform] :is(
+  .sirius-window-header :is(.sirius-window-close, .holo-win-min, .sirius-window-max),
+  .mobile-window-controls :is(.mobile-window-close, .mobile-window-min)
+) svg {
+  scale: 0.9;
+}
+
 /* Puces et étiquettes : capsules, couleurs de marque et d'alerte conservées. */
 html[data-sirius-visual-theme="classic"][data-sirius-platform] :is(
   .sd-badge, .sd-chip, .sd-social-btn, .sd-email-badge, .sd-contact-src, .sd-vote

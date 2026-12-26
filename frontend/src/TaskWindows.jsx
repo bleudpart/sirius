@@ -1,38 +1,44 @@
 // © 2026 Daniel Partel – ΣIRIUS Assistant. Tous droits réservés. Toute reproduction, modification, distribution ou utilisation non autorisée est strictement interdite. Logiciel protégé par le droit d'auteur (Code de la propriété intellectuelle – France).
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { X, CheckCircle2, AlertTriangle, Loader2, FolderCheck, ListTodo } from "lucide-react";
 import useWindowGesture, { isPrimaryGesture } from "./windowGesture";
+
+const ACTIVITY_VISIBLE_MS = 30000;
 
 export default function TaskWindows({ tasks, onClose }) {
   const visibleTasks = [...tasks].reverse().slice(0, 12);
   const panelRef = useRef(null);
   const gesture = useWindowGesture();
   const hideTimerRef = useRef(null);
+  const previousTasksRef = useRef(new Map());
   const [isVisible, setIsVisible] = useState(false);
+
+  const scheduleHide = useCallback(() => {
+    clearTimeout(hideTimerRef.current);
+    hideTimerRef.current = setTimeout(() => setIsVisible(false), ACTIVITY_VISIBLE_MS);
+  }, []);
 
   useEffect(() => () => {
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    previousTasksRef.current.clear();
   }, []);
 
   useEffect(() => {
+    const previous = previousTasksRef.current;
+    const shouldShow = tasks.some((task) => !previous.has(task.id)
+      || (previous.get(task.id) !== task.status && task.status !== "running"));
+    previousTasksRef.current = new Map(tasks.map((task) => [task.id, task.status]));
+
     if (!tasks.length) {
+      clearTimeout(hideTimerRef.current);
       setIsVisible(false);
-      return undefined;
+      return;
     }
-
-    const hasRunningTask = tasks.some((task) => task.status === "running");
-    if (hasRunningTask) {
-      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    if (shouldShow) {
       setIsVisible(true);
-      return undefined;
+      scheduleHide();
     }
-
-    setIsVisible(true);
-    hideTimerRef.current = setTimeout(() => setIsVisible(false), 4500);
-    return () => {
-      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-    };
-  }, [tasks]);
+  }, [tasks, scheduleHide]);
 
   const startDrag = (event) => {
     if (!isPrimaryGesture(event) || event.target.closest("button")) return;
@@ -80,22 +86,29 @@ export default function TaskWindows({ tasks, onClose }) {
   };
 
   const closeActivity = () => {
-    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    clearTimeout(hideTimerRef.current);
     setIsVisible(false);
-    tasks.forEach((task) => onClose(task.id));
   };
 
-  if (!isVisible || !tasks.length) return null;
+  if (!tasks.length) return null;
+  if (!isVisible) return (
+    <button type="button" className="task-console-reopen" data-testid="task-console-reopen"
+      aria-label={`Afficher l'activité ΣIRIUS : ${tasks.length} tâche${tasks.length > 1 ? "s" : ""} suivie${tasks.length > 1 ? "s" : ""}`}
+      onClick={() => { setIsVisible(true); scheduleHide(); }}>
+      <ListTodo size={15} aria-hidden="true" /> Activité <span>{tasks.length}</span>
+    </button>
+  );
 
   return (
-    <section ref={panelRef} className="web-window task-window task-console" data-testid="task-console">
+    <section ref={panelRef} className="web-window task-window task-console" data-testid="task-console"
+      onPointerDownCapture={scheduleHide} onFocusCapture={scheduleHide}>
       <header className="ww-bar" onPointerDown={startDrag} title="Glisser pour déplacer la console">
         <ListTodo size={13} />
         <div className="ww-titles">
           <span className="ww-title">ACTIVITÉ ΣIRIUS</span>
           <span className="ww-url">{tasks.filter((task) => task.status === "running").length} TÂCHE(S) EN COURS · {tasks.length} SUIVIE(S)</span>
         </div>
-        <button onClick={closeActivity} title="Masquer l'activité" data-testid="task-console-close" disabled={!tasks.length}>
+        <button onClick={closeActivity} title="Masquer l'activité" aria-label="Masquer l'activité" data-testid="task-console-close" disabled={!tasks.length}>
           <X size={13} />
         </button>
       </header>
