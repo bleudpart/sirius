@@ -268,7 +268,6 @@
       "tar": "8.1.12"
     },
     "css-what": "8.1.0",
-    "domutils": "4.1.0",
     "es-toolkit": "1.54.0",
     "minimatch": "11.0.21",
     "plist": "5.0.1",
