@@ -21,6 +21,7 @@ ASSET_DIR = BUILD_DIR / "voice-identity-assets"
 
 MODEL_NAME = "wespeaker_en_voxceleb_resnet34_LM.onnx"
 MODEL_SHA256 = "e9848563da86f263117134dfd7ad63c92355b37de492b55e325400c9d9c39012"
+MODEL_UPSTREAM_SHA256 = "ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b"
 MODEL_URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
     f"speaker-recongition-models/{MODEL_NAME}"
@@ -102,6 +103,45 @@ def _safe_zip_member(info: zipfile.ZipInfo) -> PurePosixPath:
     return path
 
 
+def prepare_model_cache(destination: Path) -> Path:
+    if destination.is_file() and sha256_file(destination) == MODEL_SHA256:
+        return destination
+
+    upstream = _download_verified(
+        MODEL_URL, destination.with_name(f"upstream-{MODEL_NAME}"),
+        MODEL_UPSTREAM_SHA256, MAX_MODEL_BYTES,
+    )
+    try:
+        import onnx
+    except ImportError as error:
+        raise RuntimeError("Installez les dépendances de compilation, dont onnx, pour préparer le modèle vocal.") from error
+
+    model = onnx.load_model(upstream, load_external_data=False)
+    matching = [
+        index for index, item in enumerate(model.metadata_props)
+        if item.key == "feature_normalize_type" and item.value == "global-mean"
+    ]
+    if len(matching) != 1:
+        raise RuntimeError("Métadonnées du modèle vocal fournisseur inattendues.")
+    del model.metadata_props[matching[0]]
+    approved = model.SerializeToString()
+    if hashlib.sha256(approved).hexdigest() != MODEL_SHA256:
+        raise RuntimeError("Le modèle vocal reconstruit ne correspond pas au modèle approuvé.")
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            prefix=f".{destination.name}.", suffix=".part", dir=destination.parent, delete=False
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            temporary.write(approved)
+        os.replace(temporary_path, destination)
+        temporary_path = None
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+    return destination
+
+
 def extract_ffmpeg_archive(archive: Path, destination: Path) -> list[Path]:
     """Extract only the FFmpeg program, its shared libraries, and its LGPL notice."""
     extracted: list[Path] = []
@@ -143,9 +183,7 @@ def extract_ffmpeg_archive(archive: Path, destination: Path) -> list[Path]:
 def prepare_assets() -> dict:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     ASSET_DIR.mkdir(parents=True, exist_ok=True)
-    model_cache = _download_verified(
-        MODEL_URL, CACHE_DIR / MODEL_NAME, MODEL_SHA256, MAX_MODEL_BYTES
-    )
+    model_cache = prepare_model_cache(CACHE_DIR / MODEL_NAME)
     ffmpeg_cache = _download_verified(
         FFMPEG_URL, CACHE_DIR / FFMPEG_ARCHIVE, FFMPEG_SHA256, MAX_ARCHIVE_BYTES
     )

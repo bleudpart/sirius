@@ -19,6 +19,13 @@ Les actifs générés restent dans `backend/build/` et ne sont pas ajoutés au d
 Le build Windows échoue si un actif est absent, altéré ou incomplet. Les composants
 exécutables et DLL du paquet passent ensuite dans le contrôle de signature Windows.
 
+Le fournisseur ayant remplacé le fichier du modèle sous le même nom, la préparation
+vérifie son empreinte actuelle, retire la métadonnée de normalisation ajoutée puis
+exige exactement l'empreinte du modèle précédemment approuvé. Le modèle distribué
+reste ainsi identique pour les profils vocaux existants. Cette reconstruction
+nécessite `onnx` dans les dépendances de compilation ; toute modification inattendue
+du fichier fournisseur ou du résultat interrompt le build.
+
 ## Désactivation par défaut
 
 Inclure le moteur ne l'active pas. La reconnaissance reste désactivée tant que

@@ -1,12 +1,54 @@
+import hashlib
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
-from prepare_voice_identity_assets import FFMPEG_PREFIX, extract_ffmpeg_archive
+import onnx
+
+from prepare_voice_identity_assets import FFMPEG_PREFIX, extract_ffmpeg_archive, prepare_model_cache
 
 
 class VoiceIdentityAssetTests(unittest.TestCase):
+    def test_restores_exact_approved_model_from_upstream_metadata(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "upstream.onnx"
+            destination = root / "approved.onnx"
+            model = onnx.helper.make_model(onnx.helper.make_graph([], "test", [], []))
+            approved = model.SerializeToString()
+            metadata = model.metadata_props.add()
+            metadata.key = "feature_normalize_type"
+            metadata.value = "global-mean"
+            source.write_bytes(model.SerializeToString())
+            expected = hashlib.sha256(approved).hexdigest()
+
+            with patch("prepare_voice_identity_assets.MODEL_SHA256", expected), \
+                 patch("prepare_voice_identity_assets._download_verified", return_value=source) as download:
+                self.assertEqual(prepare_model_cache(destination), destination)
+                self.assertEqual(destination.read_bytes(), approved)
+                self.assertEqual(prepare_model_cache(destination), destination)
+                download.assert_called_once()
+
+    def test_rejects_reconstruction_that_does_not_match_approved_model(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "upstream.onnx"
+            destination = root / "approved.onnx"
+            model = onnx.helper.make_model(onnx.helper.make_graph([], "test", [], []))
+            metadata = model.metadata_props.add()
+            metadata.key = "feature_normalize_type"
+            metadata.value = "global-mean"
+            source.write_bytes(model.SerializeToString())
+            destination.write_bytes(b"existing")
+
+            with patch("prepare_voice_identity_assets._download_verified", return_value=source), \
+                 patch("prepare_voice_identity_assets.MODEL_SHA256", "0" * 64):
+                with self.assertRaisesRegex(RuntimeError, "ne correspond pas"):
+                    prepare_model_cache(destination)
+            self.assertEqual(destination.read_bytes(), b"existing")
+
     def test_extracts_only_ffmpeg_runtime_and_its_license(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

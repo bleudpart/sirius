@@ -2963,6 +2963,12 @@ Le manifeste ne fixe pas `packageManager` à Yarn, afin que Dependabot inclue ce
 verrou dans les mises à jour. Le fichier [.npmrc](.npmrc) lui fournit le même
 réglage `legacy-peer-deps` que l'installation du frontend en CI. Le build
 Windows conserve Yarn 1.22.22 sans laisser Corepack modifier le manifeste.
+Les correctifs indirects du frontend incluent `domutils` 4, `es-toolkit` et les
+deux branches de `postcss-selector-parser` ; leur compatibilité doit rester
+couverte par les tests et la compilation. Zapier conserve `tar` 7 : la version 8
+n'est pas compatible avec l'extraction de `pacote` sans adaptation.
+Les alertes sur `tar` restent donc ouvertes, ainsi que l'avis Pillow
+GHSA-rr9w-vmjp-9cg9, sans correctif publié pour la version utilisée.
 Les audits de vulnérabilités sont planifiés séparément des contrôles de PR : des alertes
 préexistantes ne doivent pas empêcher de tester une correction partielle. Les PR
 Dependabot ne sont fusionnées automatiquement que si la comparaison officielle
