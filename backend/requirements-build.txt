@@ -1,2 +1,2 @@
 pyinstaller==6.16.0
-onnx==1.19.1
+onnx==1.22.0
